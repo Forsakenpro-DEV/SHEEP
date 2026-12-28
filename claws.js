@@ -6,7 +6,7 @@ import * as sfx from './sfx.js';
 export const TEARS = .5, PULL = 1.1;                                    // metres of stretch, and the seconds that takes with a mouse
 
 export class Claws {
-  constructor(world, player) { this.world = world; this.player = player; this.hands = [-1, 1].map(side => ({ side, limp: null, part: 0, spot: V(), at: V(), palm: null, down: false, spent: false, fist: world.physics.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()) })); this.pull = this.longer = 0; }
+  constructor(world, player) { this.world = world; this.player = player; this.hands = [-1, 1].map(side => ({ side, limp: null, part: 0, spot: V(), at: V(), palm: null, turn: null, skew: V(), slack: V(), twist: Q(), lag: Q(), speared: false, down: false, spent: false, fist: world.physics.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()) })); this.pull = this.longer = 0; }
   other(h) { return this.hands[h === this.hands[0] ? 1 : 0]; }
   get full() { return this.hands.some(h => h.limp); }
   get double() { const [a, b] = this.hands; return !!a.limp && a.limp === b.limp && !!a.limp.owner; }
@@ -30,14 +30,22 @@ export class Claws {
     else if (f) { const l = f.limp || f.dummy.goLimp(); this.second = h; this.hold(h, l, f.part); sfx.play('Grab', h.at, this.player.who === 'marrow' ? .12 : 1); this.player.buzz(h, .5, 60); if (this.double) this.start(l); }
     h.down = grip;
   }
-  hold(h, l, part) {
-    const c = l.point(part), from = h.palm || this.player.eye, p = l.parts[part]; h.limp = l; h.part = part; l.holders++; h.at.copy(from).sub(c); h.palm ? h.at.clampLength(0, thick(part)) : h.at.setLength(thick(part)); h.at.add(c);
+  // How the hand is turned, and the place that holds: the palm, or a point on the spear under it
+  way(h) { return h.palm ? h.turn : Q(); }      // with a mouse it does not turn with the view, or the other hand could never aim at another part
+  target(h) { return h.palm ? h.skew.clone().applyQuaternion(h.turn).add(h.palm) : this.player.reach(h.side); }
+  // MARROW ran a sheep through: it stays on the spear like in a hand, until that hand opens
+  impale(i, d, part, at) { const h = this.hands[i]; if (h.limp) return; const l = d.goLimp(); this.second = h; this.hold(h, l, part, at); h.down = true; }
+  hold(h, l, part, tip) {
+    h.speared = !!tip; if (tip) h.skew.copy(tip).sub(h.palm).applyQuaternion(h.turn.clone().invert()); else h.skew.set(0, 0, 0);
+    const c = l.point(part), from = tip || h.palm || this.player.eye, p = l.parts[part]; h.limp = l; h.part = part; l.holders++; h.at.copy(from).sub(c); h.palm ? h.at.clampLength(0, thick(part) * (tip ? .5 : 1)) : h.at.setLength(thick(part)); h.at.add(c);
     h.spot.copy(h.at).sub(p.p).applyQuaternion(p.q.clone().invert()); if (p.body) this.hook(h);
   }
-  hook(h) { h.fist.setTranslation(h.at, true); h.fist.setNextKinematicTranslation(h.at); h.limp.hook(h, h.fist, h.part, h.spot); }
+  hook(h) { h.fist.setTranslation(h.at, true); h.fist.setNextKinematicTranslation(h.at); const l = h.limp, p = l.parts[h.part]; if (l.fixed && l.fixed.hand !== h) return l.hook(h, h.fist, h.part, h.spot);      // two hands on a loose piece: the second one only pulls
+    const way = this.way(h).clone().invert(), ahead = l.owner && V(0, 0, 1).applyQuaternion(l.rootPose().r), stand = l.owner ? turnY(Math.atan2(ahead.x, ahead.z)).multiply(rest.turn[h.part]) : p.q.clone(); h.twist.copy(way).multiply(stand); h.lag.copy(stand).invert().multiply(p.q); h.slack.copy(h.at).sub(this.target(h)); l.fix(h, h.part);
+  }
   release(h) {
     const both = this.double, l = h.limp, o = this.other(h); l.unhook(h); h.limp = null; l.holders--; this.hush();
-    if (both) { l.wake(); o.at.copy(l.point(o.part)); o.spot.copy(l.parts[o.part].center); this.hook(o); return; } if (!l.holders) l.fling(V().copy(h.fist.linvel()).clampLength(0, 9));      // leaves with the speed of the hand, not with whatever its limbs were doing
+    if (both) { l.wake(); o.at.copy(l.point(o.part)); o.spot.copy(l.parts[o.part].center); this.hook(o); return; } if (o.limp === l) this.hook(o); if (!l.holders) l.fling(V().copy(h.fist.linvel()).clampLength(0, 9));      // leaves with the speed of the hand, not with whatever its limbs were doing
     if (l.speed > 2.5) sfx.play('Throw', h.at, this.player.who === 'marrow' ? .15 : .6);
   }
   letGo() { for (const h of this.hands) { if (h.limp) this.release(h); h.spent = true; } }
@@ -53,11 +61,12 @@ export class Claws {
   // After the player has moved, before the physics step
   carry(dt) {
     if (this.double) return this.stretch(dt);
-    for (const h of this.hands) { if (!h.limp) continue; const p = h.limp.parts[h.part]; h.at.copy(h.spot).applyQuaternion(p.q).add(p.p); const to = h.palm || this.player.reach(h.side); h.fist.setNextKinematicTranslation(h.palm ? to : V().copy(h.fist.translation()).lerp(to, 1 - Math.exp(-9 * dt))); }
+    for (const h of this.hands) { if (!h.limp) continue; const l = h.limp, p = l.parts[h.part], to = h.palm ? this.target(h).add(h.slack.multiplyScalar(Math.exp(-25 * dt))) : V().copy(h.fist.translation()).lerp(this.target(h), 1 - Math.exp(-9 * dt));
+      if (l.fixed?.hand === h) { const q = this.way(h).clone().multiply(h.twist).multiply(h.lag.slerp(Q(), 1 - Math.exp(-16 * dt))).normalize(); h.at.copy(to); l.follow(to.clone().sub(h.spot.clone().applyQuaternion(q)), q); } else h.at.copy(h.spot).applyQuaternion(p.q).add(p.p); h.fist.setNextKinematicTranslation(to); }
   }
   stretch(dt) {
     const l = this.hands[0].limp, C = this.torn, O = this.other(C), { cut, player } = this, right = V(1, 0, 0).applyQuaternion(turnY(player.yaw)), vr = C.palm && O.palm, dir = V(), mid = V(); let ends;
-    if (vr) { dir.subVectors(C.palm, O.palm); ends = Math.max(.05, dir.length()); dir.normalize(); mid.addVectors(C.palm, O.palm).multiplyScalar(.5); }
+    if (vr) { const c = this.target(C), o = this.target(O); dir.subVectors(c, o); ends = Math.max(.05, dir.length()); dir.normalize(); mid.addVectors(c, o).multiplyScalar(.5); }
     else { if (cut === HEAD) dir.copy(UP); else dir.copy(right).multiplyScalar(C.side); mid.copy(player.front(isArm(C.part) && isArm(O.part) ? .6 : .92)).add(inBall(.012 * this.pull ** 2)); }
     const toMaw = cut === HEAD ? 0 : (C.half * Math.sign(dir.dot(right)) || 1), at = longer => { const lay = l.layout(cut, longer, toMaw); return { lay, c: l.held(lay, C.part, cut, longer, C.half), o: l.held(lay, O.part, cut, longer, O.half) }; };
     if (vr) {                                                            // as long as the hands are apart, but never all at once
@@ -73,8 +82,8 @@ export class Claws {
     if (this.pull >= 1) this.tear(l, dir);
   }
   tear(l, dir) {
-    this.hush(); const C = this.torn, O = this.other(C), cut = this.cut, piece = l.owner.tear(cut, dir.clone()); this.tears = (this.tears || 0) + 1; l.holders = 0; for (const h of this.hands) { h.limp = null; this.player.buzz(h, 1, 180); } this.player.kick?.();
-    if (cut !== TRUNK) { this.hold(C, piece, C.part); this.hold(O, l, O.part); return; }
-    for (const h of this.hands) { const half = h.half > 0 ? l : piece; this.hold(h, half, half.has(h.part) ? h.part : TRUNK); }
+    this.hush(); const C = this.torn, O = this.other(C), cut = this.cut, on = h => h.speared ? this.target(h) : undefined, piece = l.owner.tear(cut, dir.clone()); this.tears = (this.tears || 0) + 1; l.holders = 0; for (const h of this.hands) { h.limp = null; this.player.buzz(h, 1, 180); } this.player.kick?.();
+    if (cut !== TRUNK) { this.hold(C, piece, C.part, on(C)); this.hold(O, l, O.part, on(O)); return; }
+    for (const h of this.hands) { const half = h.half > 0 ? l : piece; this.hold(h, half, half.has(h.part) ? h.part : TRUNK, on(h)); }
   }
 }

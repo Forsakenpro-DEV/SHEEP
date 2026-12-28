@@ -81,6 +81,7 @@ function meet() {
   round = new Round({ net, say, dummies: () => dummies, places: async m => { if (m !== 'farm') return null; if (!maps.farm) say('Loading the farm…', 20); await farm(); return maps.farm.data; },
     begin: ({ map, at, yaw, monster, ghost, dummies: spots }) => { fresh(); player.ghost = ghost; become(monster ? player.pick : 'sheep'); goMap(map, at, yaw); spears.wipe(); dummies = dummies.filter(d => d.destroy()); pen.copy(map === 'fold' ? new THREE.Box3(V(-13, -.5, -41), V(26, 9, 9)) : PENS.farm); spots.forEach((p, i) => { const d = new Dummy(world, scene, sheepModel, i % 3 ? 'Run' : 'Wander', p.clone(), i); d.pad = -1; dummies.push(d); }); },
     home: () => { fresh(); player.ghost = false; dummies = dummies.filter(d => d.destroy()); become('sheep'); goMap('fold'); pen.copy(PENS.fold); } });
+  spears.impale = (i, d, part, at) => claws.impale(i, d, part, at);
   spears.on = { throw: s => net.tell({ t: 'throw', id: s.id, p: [...s.mesh.position.toArray(), ...s.mesh.quaternion.toArray(), ...s.v.toArray(), s.mesh.scale.x] }), hit: (s, d, i) => d.id && net.tell({ t: 'spear', to: d.id, id: s.id, i, at: s.stuck.toArray(), slow: d.slow }), stab: d => d.id && net.tell({ t: 'stab', to: d.id }), pull: s => s.sheep?.id && net.tell({ t: 'pull', to: s.sheep.me ? net.id : s.sheep.id, id: s.id }) };
 }
 const prey = () => dummies.concat(net.prey);
@@ -141,7 +142,7 @@ function vrStep(dt, head, yaw, look, hands) {
   landed.forEach((l, i) => { if (l) { player.steps++; sfx.play('Step', gorilla.hands[i].pos, player.is.step, player.is.pitch); player.buzz({ side: i ? 1 : -1 }, .25, 25); } });
   hands.forEach((h, i) => {
     const c = claws.hands[i], a = player.body.sides[i]; if (!h) { c.palm = null; claws.grip(c, false, prey()); spears.grip(i); a.hold = a.turn = null; a.now = false; a.fist = undefined; touching[i] = null; return; }
-    const p = palm[i].copy(gorilla.hands[i].pos), fingers = h.fingers.clone().applyQuaternion(world_), back = h.back.clone().applyQuaternion(world_), t = p.clone().add(off(h.tip)); c.palm = p; a.hold = p.clone().addScaledVector(fingers, -a.palm * k); a.now = true; a.turn = handTurn(fingers, back); a.fist = (h.close || [h.grip, h.grip, h.grip]).map(x => Math.max(c.limp || spears.hands[i].held ? .8 : .12, x));
+    const p = palm[i].copy(gorilla.hands[i].pos), fingers = h.fingers.clone().applyQuaternion(world_), back = h.back.clone().applyQuaternion(world_), t = p.clone().add(off(h.tip)); c.palm = p; c.turn = handTurn(fingers, back); a.hold = p.clone().addScaledVector(fingers, -a.palm * k); a.now = true; a.turn = handTurn(fingers, back); a.fist = (h.close || [h.grip, h.grip, h.grip]).map(x => Math.max(c.limp || spears.hands[i].held ? .8 : .12, x));
     const b = buttonAt(t, .035 * k) || buttonAt(p, .05 * k) || null; if (b && b !== touching[i] && !c.limp && rested <= 0) { rested = .5; press(b); player.buzz(c, .6, 50); } touching[i] = b;
     const spear = spears.grip(i, p, fingers, back, h.grip, !!c.limp); if (player.monster) spear ? c.down = true : claws.grip(c, h.grip > (c.down ? .25 : .4), prey());
   });

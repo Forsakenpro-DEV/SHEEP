@@ -45,7 +45,7 @@ export class Limp {
   show() { for (const p of this.parts) if (p.on) { p.bone.position.copy(p.p); p.bone.quaternion.copy(p.q); } }
 
   // Physics off: moved by pose instead
-  drop() { for (const p of this.parts) if (p.body) { world.physics.removeRigidBody(p.body); p.body = null; } this.hooks.clear(); }
+  drop() { for (const p of this.parts) if (p.body) { world.physics.removeRigidBody(p.body); p.body = null; } this.hooks.clear(); this.fixed = null; }
   // Physics on, and everything still attached springs back to its own length
   wake(velocity = V()) {
     this.drop(); this.anchors = []; this.wide(0); this.root.getObjectByName('Neck_Stretch').visible = false;
@@ -62,15 +62,26 @@ export class Limp {
     this.before = velocity.clone(); this.show();
   }
   hook(hand, fist, i, spot) { this.unhook(hand); this.hooks.set(hand, world.physics.createImpulseJoint(RAPIER.JointData.spherical(V(), spot), fist, this.parts[i].body, true)); }
-  unhook(hand) { const j = this.hooks.get(hand); if (j) { world.physics.removeImpulseJoint(j, true); this.hooks.delete(hand); } }
+  // Held fast: this part is exactly where the hand puts it, and the rest keeps its stance around it
+  fix(hand, i) { this.unhook(hand); const p = this.parts[i]; p.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true); this.fixed = { hand, i, p: p.p.clone(), q: p.q.clone() }; }
+  follow(p, q) { const f = this.fixed, b = this.parts[f.i].body; f.p.copy(p); f.q.copy(q); b.setNextKinematicTranslation(p); b.setNextKinematicRotation(q); }
+  // Where every part is, going out from the held one, when they are turned like this
+  chain(q) {
+    const F = this.fixed, at = []; at[F.i] = F.p.clone(); for (let n = 0; n < 3; n++) for (let i = 1; i < 6; i++) { const u = joined[i]; if (!this.has(i) || !this.has(u) || !at[i] === !at[u]) continue; const arm = this.anchors[i].clone().applyQuaternion(q[u]); if (at[u]) at[i] = arm.add(at[u]); else at[u] = at[i].clone().sub(arm); } return at;
+  }
+  unhook(hand) { if (this.fixed?.hand === hand) { this.parts[this.fixed.i].body?.setBodyType(RAPIER.RigidBodyType.Dynamic, true); this.fixed = null; } const j = this.hooks.get(hand); if (j) { world.physics.removeImpulseJoint(j, true); this.hooks.delete(hand); } }
   fling(v) { for (const p of this.parts) p.body?.setLinvel(v, true); }
 
   // Stiff. A living sheep is turned by hand, joint by joint: upright, its limbs back in its own stance and a moment behind, so nothing can whip or fold them. Loose pieces are real bodies that spring back hard.
   before_step() {
-    const alive = !!this.owner, dt = world.physics.timestep; this.top = .02 + Math.max(0, ...this.parts.map(p => p.body ? V().copy(p.body.linvel()).add(V(0, -9.81 * dt, 0)).length() : 0));
+    const F = this.fixed, alive = !!this.owner || !!F, dt = world.physics.timestep; this.top = .02 + Math.max(0, ...this.parts.map(p => p.body ? V().copy(p.body.linvel()).add(V(0, -9.81 * dt, 0)).length() : 0));
     for (const p of this.parts) if (p.body) {
       if (p.locked !== alive) { p.locked = alive; p.body.lockRotations(alive, true); }
       const v = V().copy(p.body.linvel()); if (this.holders && v.length() > 9) p.body.setLinvel(v.setLength(9), true);
+    }
+    if (F) {
+      const stand = F.q.clone().multiply(rest.turn[F.i].clone().invert()), q = this.parts.map((p, i) => i === F.i ? F.q : p.q.clone().slerp(stand.clone().multiply(rest.turn[i]), 1 - Math.exp(-30 * dt))), at = this.chain(q);
+      this.parts.forEach((p, i) => { if (!p.body || i === F.i || !at[i]) return; p.body.setRotation(q[i], true); p.body.setLinvel(at[i].sub(p.body.translation()).divideScalar(dt).clampLength(0, 12), true); }); return;      // by speed, so walls still stop it
     }
     if (alive) {
       const ahead = V(0, 0, 1).applyQuaternion(this.rootPose().r).setY(0), v = V().copy(this.parts[TRUNK].body?.linvel() || V()).setY(0).multiplyScalar(-.05).clampLength(0, .15), n = v.length(), stand = turnY(ahead.length() > .1 ? Math.atan2(ahead.x, ahead.z) : 0);
@@ -88,7 +99,8 @@ export class Limp {
   after_step(dt) {
     const main = this.parts.find(p => p.body); if (!main) return;
     if (!this.holders) for (const p of this.parts) if (p.body) { const v = V().copy(p.body.linvel()); if (v.length() > this.top) p.body.setLinvel(v.setLength(this.top), true); }      // let go inside a floor it would be shot out: nothing limp speeds up by itself
-    for (const p of this.parts) if (p.body) { if (!this.holders) world.stop(p.body, p.p); p.p.copy(p.body.translation()); p.q.copy(p.body.rotation()); } this.show();
+    for (const p of this.parts) if (p.body) { if (!this.holders) world.stop(p.body, p.p); p.p.copy(p.body.translation()); p.q.copy(p.body.rotation()); }
+    if (this.fixed) this.chain(this.parts.map(p => p.q)).forEach((at, i) => this.parts[i].p.copy(at)); this.show();      // drawn in one piece, also while a wall holds some of it back
     const v = V().copy(main.body.linvel()), hard = this.before.length() - v.length(); this.quiet -= dt;       // lands: louder the harder it hits
     if (hard > 1 && this.quiet < 0 && !this.holders) { this.quiet = .15; const h = clamp((hard - 1) / 7, 0, 1); sfx.play('Flop', main.p, (.2 + .8 * h) * (this.has(TRUNK) ? 1 : .75), 1.08 - .14 * h); if (this.bloody && hard > 2) gore.stain(main.p, this.before, .6, .25 + .45 * h); }
     this.before.copy(v); this.lying = v.lengthSq() > .3 || this.holders ? 0 : this.lying + dt; if (this.bloody && this.lying > .35) { this.bloody = false; gore.puddle(this.point(this.parts.indexOf(main)), this.has(TRUNK) ? 1.3 : .7); }

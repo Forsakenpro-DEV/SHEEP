@@ -1,6 +1,6 @@
 // A grown one points forward from under the wrist, and is a climbing spike: stabbed into a surface by a squeezing hand it holds until that hand opens.
 // MARROW's bone spears. Squeezing an empty hand grows one under that wrist. The other hand pulls it out, and an arm swing throws it. Each one is good for one throw.
-// A throw that is nearly right bends a little towards the sheep. Full strength for 8 m, harmless from 11. A spear never catches a sheep: it slows it for a few seconds, or until someone pulls it out.
+// A throw that is nearly right bends a little towards the sheep. Full strength for 8 m, harmless from 11. Stabbed with one that is still in the wrist, a sheep stays on it until that hand opens. A thrown spear never catches a sheep: it slows it for a few seconds, or until someone pulls it out.
 import * as THREE from 'three';
 import { V, Q, UP, clamp } from './world.js';
 import { at, facing } from './arms.js';
@@ -36,7 +36,7 @@ export class Spears {
   // VR: does this hand hang on its spear? It goes in by stabbing with a squeezed hand, or by squeezing when it is already in something
   stab(h, i, palm, fingers, back, fresh) {
     const k = this.player.size, dir = this.spike(fingers, back), from = this.root(palm.clone().addScaledVector(fingers, -this.player.body.sides[i].palm * k), fingers, back, k), n = LONG * k, into = h.last ? palm.clone().sub(h.last).dot(dir) / this.dt : 0; h.last = palm.clone();
-    if (into > 1) { const d = (this.dummies || []).find(d => !d.caught && !d.limp && [TRUNK, HEAD, ARML, ARMR].some(p => { if (!d.has[p]) return false; const c = d.point(p); return c.distanceTo(from.clone().addScaledVector(dir, clamp(c.clone().sub(from).dot(dir), 0, n))) < THICK[p]; })); if (d && d !== h.in) { d.slow = SLOW; this.on?.stab(d); const spot = d.point(TRUNK); gore.stain(spot, V(0, -1, 0), 2, .3); sfx.play('Splat', spot, .4, 1.3); this.player.buzz(h, .8, 80); } h.in = d; } else if (into < -.5) h.in = null;
+    if (into > 1) { let part, on; const d = (this.dummies || []).find(d => !d.caught && !d.limp && [TRUNK, HEAD, ARML, ARMR].some(p => { if (!d.has[p]) return false; const c = d.point(p), far = clamp(c.clone().sub(from).dot(dir), 0, n), q = from.clone().addScaledVector(dir, far); part = p; on = from.clone().addScaledVector(dir, clamp(far, n * .4, n * .85)); return c.distanceTo(q) < THICK[p]; })); if (d && d !== h.in) { d.slow = SLOW; this.on?.stab(d); const spot = d.point(TRUNK); gore.stain(spot, V(0, -1, 0), 2, .3); sfx.play('Splat', spot, .4, 1.3); this.player.buzz(h, .8, 80); if (h.down) { h.in = h.last = null; this.impale?.(i, d, part, on); return; } } h.in = d; } else if (into < -.5) h.in = null;
     if (h.pin || !h.down || !(fresh || into > .7)) return; const hit = this.world.ray(from, dir, n - DEEP * k); if (!hit) return;
     h.pin = palm.clone(); this.put(h.bud, from, dir, k); this.stick(h, hit.point);
   }
