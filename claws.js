@@ -6,7 +6,7 @@ import * as sfx from './sfx.js';
 export const TEARS = .5, PULL = 1.1;                                    // metres of stretch, and the seconds that takes with a mouse
 
 export class Claws {
-  constructor(world, player) { this.world = world; this.player = player; this.hands = [-1, 1].map(side => ({ side, limp: null, part: 0, spot: V(), at: V(), palm: null, turn: null, skew: V(), slack: V(), twist: Q(), lag: Q(), speared: false, down: false, spent: false, fist: world.physics.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()) })); this.pull = this.longer = 0; }
+  constructor(world, player) { this.world = world; this.player = player; this.hands = [-1, 1].map(side => ({ side, limp: null, part: 0, spot: V(), at: V(), palm: null, turn: null, skew: V(), slack: V(), stand: Q(), lag: Q(), speared: false, down: false, spent: false, fist: world.physics.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased()) })); this.pull = this.longer = 0; }
   other(h) { return this.hands[h === this.hands[0] ? 1 : 0]; }
   get full() { return this.hands.some(h => h.limp); }
   get double() { const [a, b] = this.hands; return !!a.limp && a.limp === b.limp && !!a.limp.owner; }
@@ -30,8 +30,7 @@ export class Claws {
     else if (f) { const l = f.limp || f.dummy.goLimp(); this.second = h; this.hold(h, l, f.part); sfx.play('Grab', h.at, this.player.who === 'marrow' ? .12 : 1); this.player.buzz(h, .5, 60); if (this.double) this.start(l); }
     h.down = grip;
   }
-  // How the hand is turned, and the place that holds: the palm, or a point on the spear under it
-  way(h) { return h.palm ? h.turn : Q(); }      // with a mouse it does not turn with the view, or the other hand could never aim at another part
+  // The place that holds: the palm, or a point on the spear under it. What is held goes along with it but does not turn with it
   target(h) { return h.palm ? h.skew.clone().applyQuaternion(h.turn).add(h.palm) : this.player.reach(h.side); }
   // MARROW ran a sheep through: it stays on the spear like in a hand, until that hand opens
   impale(i, d, part, at) { const h = this.hands[i]; if (h.limp) return; const l = d.goLimp(); this.second = h; this.hold(h, l, part, at); h.down = true; }
@@ -41,7 +40,7 @@ export class Claws {
     h.spot.copy(h.at).sub(p.p).applyQuaternion(p.q.clone().invert()); if (p.body) this.hook(h);
   }
   hook(h) { h.fist.setTranslation(h.at, true); h.fist.setNextKinematicTranslation(h.at); const l = h.limp, p = l.parts[h.part]; if (l.fixed && l.fixed.hand !== h) return l.hook(h, h.fist, h.part, h.spot);      // two hands on a loose piece: the second one only pulls
-    const way = this.way(h).clone().invert(), ahead = l.owner && V(0, 0, 1).applyQuaternion(l.rootPose().r), stand = l.owner ? turnY(Math.atan2(ahead.x, ahead.z)).multiply(rest.turn[h.part]) : p.q.clone(); h.twist.copy(way).multiply(stand); h.lag.copy(stand).invert().multiply(p.q); h.slack.copy(h.at).sub(this.target(h)); l.fix(h, h.part);
+    const ahead = l.owner && V(0, 0, 1).applyQuaternion(l.rootPose().r), stand = l.owner ? turnY(Math.atan2(ahead.x, ahead.z)).multiply(rest.turn[h.part]) : p.q.clone(); h.stand.copy(stand); h.lag.copy(stand).invert().multiply(p.q); h.slack.copy(h.at).sub(this.target(h)); l.fix(h, h.part);
   }
   release(h) {
     const both = this.double, l = h.limp, o = this.other(h); l.unhook(h); h.limp = null; l.holders--; this.hush();
@@ -62,7 +61,7 @@ export class Claws {
   carry(dt) {
     if (this.double) return this.stretch(dt);
     for (const h of this.hands) { if (!h.limp) continue; const l = h.limp, p = l.parts[h.part], to = h.palm ? this.target(h).add(h.slack.multiplyScalar(Math.exp(-25 * dt))) : V().copy(h.fist.translation()).lerp(this.target(h), 1 - Math.exp(-9 * dt));
-      if (l.fixed?.hand === h) { const q = this.way(h).clone().multiply(h.twist).multiply(h.lag.slerp(Q(), 1 - Math.exp(-16 * dt))).normalize(); h.at.copy(to); l.follow(to.clone().sub(h.spot.clone().applyQuaternion(q)), q); } else h.at.copy(h.spot).applyQuaternion(p.q).add(p.p); h.fist.setNextKinematicTranslation(to); }
+      if (l.fixed?.hand === h) { const q = h.stand.clone().multiply(h.lag.slerp(Q(), 1 - Math.exp(-16 * dt))).normalize(); h.at.copy(to); l.follow(to.clone().sub(h.spot.clone().applyQuaternion(q)), q); } else h.at.copy(h.spot).applyQuaternion(p.q).add(p.p); h.fist.setNextKinematicTranslation(to); }
   }
   stretch(dt) {
     const l = this.hands[0].limp, C = this.torn, O = this.other(C), { cut, player } = this, right = V(1, 0, 0).applyQuaternion(turnY(player.yaw)), vr = C.palm && O.palm, dir = V(), mid = V(); let ends;

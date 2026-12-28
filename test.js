@@ -151,10 +151,10 @@ export async function farm(part) {
   return JSON.stringify({ problems: [...problems], out });
 }
 
-// Held in one VR hand that waves and twists, by each part, and run through with a wrist spear: seen from the hand nothing may move. off: metres the held part and the body move, turn: radians
+// Held in one VR hand that waves and twists, by each part, and run through with a wrist spear: it stays at that spot and does not turn. off: metres the held part and the body move, turn: radians
 export function holding() {
   end = performance.now() + 45e3; problems.length = 0; const out = {}; if (!g.player.monster) g.press('Pen_Select_Button'); g.enter(V(0, 1.2, 0)); const loc = p => p.clone().sub(g.rig.position).divideScalar(g.player.scale).applyAxisAngle(V(0, 1, 0), -g.rig.rotation.y);
-  const twist = (t, k = 1) => { const q = g.Q().setFromEuler(new g.THREE.Euler(.6 * k * Math.sin(t * 5), .8 * k * Math.sin(t * 3.1), .9 * k * Math.sin(t * 4.3))); return { f: V(0, 0, -1).applyQuaternion(q), b: V(0, 1, 0).applyQuaternion(q) }; }, seen = (l, i) => { const h = g.claws.hands[0], back = h.turn.clone().invert(); return { p: l.point(i).sub(h.palm).applyQuaternion(back), q: back.multiply(l.parts[i].q) }; };
+  const twist = (t, k = 1) => { const q = g.Q().setFromEuler(new g.THREE.Euler(.6 * k * Math.sin(t * 5), .8 * k * Math.sin(t * 3.1), .9 * k * Math.sin(t * 4.3))); return { f: V(0, 0, -1).applyQuaternion(q), b: V(0, 1, 0).applyQuaternion(q) }; }, seen = (l, i) => { return { p: l.point(i).sub(g.claws.target(g.claws.hands[0])), q: l.parts[i].q.clone() }; };
   const wave = (name, l, from) => {
     const part = g.claws.hands[0].part; let first, off = [0, 0], turn = 0, gap = 0; for (let i = 0; i < 260; i++) { const t = i * T, k = Math.min(1, i / 40); pose(0, [{ p: from.clone().add(V(.25 * k * Math.sin(t * 6), .15 + .15 * k * Math.sin(t * 7), .1 * k * Math.sin(t * 5))), grip: 1, ...twist(t, k) }, { p: V(.4, 1.1, 0) }]); if (i === 60) first = [seen(l, part), seen(l, TRUNK)]; if (i > 60) { [part, TRUNK].forEach((x, j) => { const s = seen(l, x); off[j] = Math.max(off[j], s.p.distanceTo(first[j].p)); if (!j) turn = Math.max(turn, s.q.angleTo(first[0].q)); }); gap = Math.max(gap, joints(l)); } }
     out[name] = { part, off: off.map(r2), turn: r2(turn), gap: r2(gap) }; check(l.holders === 1, name + ': let go by itself'); check(off[0] < .01 && turn < .03, `${name}: the held part moves in the hand ${JSON.stringify(out[name])}`); check(off[1] < .2, `${name}: the body swings ${off[1]}`);
