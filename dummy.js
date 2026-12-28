@@ -7,12 +7,12 @@ import { Limp, TRUNK, HEAD, ARML, ARMR, isArm, dress, rest } from './limp.js';
 import * as gore from './gore.js';
 
 export const FLOAT = .17;                                             // how high the legless bodies hang above the floor
-export const pen = new THREE.Box3(V(2.5, 3.7, -28.5), V(15.5, 5.7, -15.5));
+export const pen = new THREE.Box3(V(2.5, 3.7, -40.5), V(25.5, 5.7, -15.5));
 const R = .28, SPHERES = [V(0, .3, 0), V(0, .67, 0)], turnTo = d => Math.atan2(d.x, d.z);
 
 export class Dummy {
   constructor(world, scene, sheep, kind, at, yaw) {
-    Object.assign(this, { world, kind, start: at.clone(), pos: at.clone(), yaw, has: Array(6).fill(true), loose: [], heading: V(), goal: V(), velocity: V(), nextGoal: 0, drip: 0, dripped: V(), still: 0, down: 0, rise: 1, riseFrom: V(), riseTurn: Q(), limp: null, caught: false, lostArm: false, age: 0 });
+    Object.assign(this, { world, kind, start: at.clone(), pos: at.clone(), yaw, has: Array(6).fill(true), loose: [], heading: V(), goal: V(), velocity: V(), nextGoal: 0, drip: 0, dripped: V(), still: 0, down: 0, rise: 1, riseFrom: V(), riseTurn: Q(), limp: null, caught: false, lostArm: false, slow: 0, age: 0 });
     this.root = new THREE.Group(); this.root.add(clone(sheep)); this.arms = new Arms(this.root.children[0]); dress(this.arms.root, i => this.has[i]); scene.add(this.root); this.place();
   }
   place() { this.root.position.copy(this.pos); this.root.quaternion.copy(turnY(this.yaw)); }
@@ -24,6 +24,7 @@ export class Dummy {
 
   update(dt, hunter) {
     if (this.caught) return (this.age += dt) < 15;
+    this.slow = Math.max(0, this.slow - dt);                            // seconds left with a spear in it
     if (this.limp) this.lie(dt); else this.stand(dt, hunter);
     const at = this.limp ? this.limp.point(TRUNK) : this.pos.clone().addScaledVector(UP, .5);
     if (this.lostArm && ((this.drip -= dt) < 0 || at.distanceTo(this.dripped) > .7)) { this.drip = 2; this.dripped.copy(at); gore.stain(at, V(0, -1, 0), 2, rand(.22, .42)); }   // a trail anyone can follow
@@ -31,7 +32,7 @@ export class Dummy {
   }
   stand(dt, hunter) {
     this.rise = Math.min(1, this.rise + dt / .5); const t = smooth(this.rise), a = this.arms.root; a.position.lerpVectors(this.riseFrom, V(0, FLOAT, 0), t); a.quaternion.slerpQuaternions(this.riseTurn, Q(), t);
-    const speed = (this.kind === 'Run' ? 4 : 1.5) * (this.lostArm ? .6 : 1), want = this.rise < 1 || this.kind === 'Still' ? V() : this.kind === 'Run' ? this.flee(dt, hunter) : this.wander(dt), d = want.clone().sub(this.heading); this.heading.add(d.clampLength(0, 6 * dt));
+    const speed = (this.kind === 'Run' ? 4 : 1.5) * (this.lostArm ? .6 : 1) * (this.slow > 0 ? .4 : 1), want = this.rise < 1 || this.kind === 'Still' ? V() : this.kind === 'Run' ? this.flee(dt, hunter) : this.wander(dt), d = want.clone().sub(this.heading); this.heading.add(d.clampLength(0, 6 * dt));
     this.velocity.set(this.heading.x * speed, this.velocity.y - 11 * dt, this.heading.z * speed); if (this.world.move(this.pos, SPHERES, R, this.velocity.clone().multiplyScalar(dt), this.velocity) > .6) this.velocity.y = Math.max(this.velocity.y, -.5);
     for (const k of ['x', 'z']) this.pos[k] = clamp(this.pos[k], pen.min[k] + .05, pen.max[k] - .05);      // steering keeps it in The Pen, a slide through the doorway must not take it out
     if (this.heading.length() > .1) { const by = turnTo(this.heading) - this.yaw; this.yaw += clamp(Math.atan2(Math.sin(by), Math.cos(by)), -7.3 * dt, 7.3 * dt); }

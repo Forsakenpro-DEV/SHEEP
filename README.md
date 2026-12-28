@@ -2,9 +2,9 @@
 
 VR horror game in the browser. Open the page in the Quest browser and press **Enter VR**, or press **Play with mouse** on a computer.
 
-**In VR:** swing your arms and push off the floor to move. The right stick turns. The Pen is upstairs. There, touch SELECT to be MAW, spawn a dummy, squeeze to grab it with both hands and pull it apart.
+**In VR:** swing your arms and push off the floor to move. The right stick turns. The Pen is upstairs. There, touch SELECT to be MAW or MARROW, spawn a dummy, squeeze to grab it with both hands and pull it apart.
 
-**Mouse:** WASD, Space, left and right click are your two hands, F throws, P goes to The Pen, R back to the start, Esc pauses.
+**Mouse:** WASD, Space, left and right click are your two hands, F throws, E pulls out a spear, P goes to The Pen, R back to the start, Esc pauses.
 
 Static files, no build step. It needs https (or localhost) for VR.
 

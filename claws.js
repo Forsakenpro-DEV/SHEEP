@@ -27,7 +27,7 @@ export class Claws {
     const f = !h.limp && !h.spent && (h.palm || grip && !h.down) && this.find(h, dummies);     // a real hand may squeeze first and touch after
     if (h.palm && f && !h.near) this.player.buzz(h, .2, 15); h.near = !!f;                         // a tick when something is in reach
     if (!grip) { h.spent = false; if (h.limp) this.release(h); }
-    else if (f) { const l = f.limp || f.dummy.goLimp(); this.second = h; this.hold(h, l, f.part); sfx.play('Grab', h.at); this.player.buzz(h, .5, 60); if (this.double) this.start(l); }
+    else if (f) { const l = f.limp || f.dummy.goLimp(); this.second = h; this.hold(h, l, f.part); sfx.play('Grab', h.at, this.player.who === 'marrow' ? .12 : 1); this.player.buzz(h, .5, 60); if (this.double) this.start(l); }
     h.down = grip;
   }
   hold(h, l, part) {
@@ -38,7 +38,7 @@ export class Claws {
   release(h) {
     const both = this.double, l = h.limp, o = this.other(h); l.unhook(h); h.limp = null; l.holders--; this.hush();
     if (both) { l.wake(); o.at.copy(l.point(o.part)); o.spot.copy(l.parts[o.part].center); this.hook(o); return; } if (!l.holders) l.fling(V().copy(h.fist.linvel()).clampLength(0, 9));      // leaves with the speed of the hand, not with whatever its limbs were doing
-    if (l.speed > 2.5) sfx.play('Throw', h.at, .6);
+    if (l.speed > 2.5) sfx.play('Throw', h.at, this.player.who === 'marrow' ? .15 : .6);
   }
   letGo() { for (const h of this.hands) { if (h.limp) this.release(h); h.spent = true; } }
   toss(v) { const held = new Set(this.hands.map(h => h.limp).filter(Boolean)); if (!held.size) return; this.letGo(); for (const l of held) l.fling(v); sfx.play('Throw', this.player.eye); }   // a mouse cannot swing

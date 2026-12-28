@@ -10,7 +10,7 @@ float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
 vec3 rgb(float r, float g, float b) { return pow(vec3(r, g, b) / 255., vec3(2.2)); }
 // Where the look meets a round wall this far from the middle of the building: x along it from 0 to 1, y metres above the ground
 vec2 wall(vec3 d, float far) {
-  vec2 o = cameraPosition.xz - vec2(0., -10.); float a = max(dot(d.xz, d.xz), 1e-4), b = dot(o, d.xz), t = (-b + sqrt(max(0., b * b - a * (dot(o, o) - far * far)))) / a; vec2 q = o + d.xz * t;
+  vec2 o = cameraPosition.xz - vec2(6., -16.); float a = max(dot(d.xz, d.xz), 1e-4), b = dot(o, d.xz), t = (-b + sqrt(max(0., b * b - a * (dot(o, o) - far * far)))) / a; vec2 q = o + d.xz * t;
   return vec2(atan(q.y, q.x) / 6.28318 + .5, cameraPosition.y + d.y * t + .4);
 }
 float pines(vec3 d, float far, float wide, float tall, float seed) {
