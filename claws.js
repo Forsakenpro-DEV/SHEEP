@@ -13,19 +13,21 @@ export class Claws {
 
   // What this hand would take. In VR whatever is at the palm, with a mouse whatever is nearest the middle of the view
   find(h, dummies) {
-    const { eye, look } = this.player, mine = this.other(h).limp, owned = mine?.owner; let best = h.palm ? owned ? .4 : .28 : owned ? 1.4 : .49, hit = null;
-    const score = (p, i) => h.palm ? Math.max(0, p.distanceTo(h.palm) - thick(i)) : p.distanceTo(eye) > 2.7 ? 9 : look.angleTo(p.clone().sub(this.player.view)), Try = (p, dummy, limp, part) => { const s = score(p, part); if (s < best && !this.world.blocked(eye, p)) { best = s; hit = { dummy, limp, part }; } };
-    if (owned) for (const i of PARTS) if (mine.has(i) && (i !== this.other(h).part || i === TRUNK)) Try(mine.point(i), null, mine, i);
+    const { eye, look } = this.player, mine = this.other(h).limp, owned = mine?.owner; let best = h.palm ? (h.down ? .3 : .5) + (owned ? .15 : 0) : owned ? 1.4 : .49, hit = null;
+    const score = (p, i) => h.palm ? Math.max(0, p.distanceTo(h.palm) - thick(i)) + (owned && i === TRUNK ? .12 : 0) : p.distanceTo(eye) > 2.7 ? 9 : look.angleTo(p.clone().sub(this.player.view)), Try = (of, dummy, limp, part) => { for (const p of h.palm ? of.spots(part) : [of.point(part)]) { const s = score(p, part); if (s < best && !this.world.blocked(h.palm || eye, p)) { best = s; hit = { dummy, limp, part }; } } };
+    if (owned) for (const i of PARTS) if (mine.has(i) && (i !== this.other(h).part || i === TRUNK)) Try(mine, null, mine, i);
     if (owned && (hit || !h.palm)) return hit;
-    for (const d of dummies) if (!d.caught && !d.limp) for (const i of PARTS) if (d.has[i]) Try(d.point(i), d, null, i);
-    for (const l of all) if (l !== mine) for (const i of PARTS) if (l.has(i)) Try(l.point(i), null, l, i);
+    for (const d of dummies) if (!d.caught && !d.limp) for (const i of PARTS) if (d.has[i]) Try(d, d, null, i);
+    for (const l of all) if (l !== mine) for (const i of PARTS) if (l.has(i)) Try(l, null, l, i);
     return hit;
   }
 
   grip(h, grip, dummies) {
     if (h.limp?.gone) h.limp = null;
+    const f = !h.limp && !h.spent && (h.palm || grip && !h.down) && this.find(h, dummies);     // a real hand may squeeze first and touch after
+    if (h.palm && f && !h.near) this.player.buzz(h, .2, 15); h.near = !!f;                         // a tick when something is in reach
     if (!grip) { h.spent = false; if (h.limp) this.release(h); }
-    else if (!h.limp && !h.down && !h.spent) { const f = this.find(h, dummies); if (f) { const l = f.limp || f.dummy.goLimp(); this.second = h; this.hold(h, l, f.part); sfx.play('Grab', h.at); this.player.buzz(h, .5, 60); if (this.double) this.start(l); } }
+    else if (f) { const l = f.limp || f.dummy.goLimp(); this.second = h; this.hold(h, l, f.part); sfx.play('Grab', h.at); this.player.buzz(h, .5, 60); if (this.double) this.start(l); }
     h.down = grip;
   }
   hold(h, l, part) {

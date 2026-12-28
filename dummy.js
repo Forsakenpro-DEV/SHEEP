@@ -20,6 +20,8 @@ export class Dummy {
   // Where a hand goes to take this part of a sheep that still stands
   point(i) { return i === TRUNK ? this.arms.root.localToWorld(V(0, .46, 0)) : i === HEAD ? this.arms.root.localToWorld(V(0, .68, .06)) : this.arms.sides[i === ARML ? 0 : 1].hand.getWorldPosition(V()); }
 
+  spots(i) { const p = [this.point(i)]; if (isArm(i)) p.push(this.arms.sides[i === ARML ? 0 : 1].fore.getWorldPosition(V())); return p; }
+
   update(dt, hunter) {
     if (this.caught) return (this.age += dt) < 15;
     if (this.limp) this.lie(dt); else this.stand(dt, hunter);
@@ -30,14 +32,14 @@ export class Dummy {
   stand(dt, hunter) {
     this.rise = Math.min(1, this.rise + dt / .5); const t = smooth(this.rise), a = this.arms.root; a.position.lerpVectors(this.riseFrom, V(0, FLOAT, 0), t); a.quaternion.slerpQuaternions(this.riseTurn, Q(), t);
     const speed = (this.kind === 'Run' ? 4 : 1.5) * (this.lostArm ? .6 : 1), want = this.rise < 1 || this.kind === 'Still' ? V() : this.kind === 'Run' ? this.flee(dt, hunter) : this.wander(dt), d = want.clone().sub(this.heading); this.heading.add(d.clampLength(0, 6 * dt));
-    this.velocity.set(this.heading.x * speed, this.velocity.y - 11 * dt, this.heading.z * speed); this.pos.addScaledVector(this.velocity, dt); if (this.world.pushOut(this.pos, SPHERES, R, this.velocity) > .6) this.velocity.y = Math.max(this.velocity.y, -.5);
+    this.velocity.set(this.heading.x * speed, this.velocity.y - 11 * dt, this.heading.z * speed); if (this.world.move(this.pos, SPHERES, R, this.velocity.clone().multiplyScalar(dt), this.velocity) > .6) this.velocity.y = Math.max(this.velocity.y, -.5);
     if (this.heading.length() > .1) { const by = turnTo(this.heading) - this.yaw; this.yaw += clamp(Math.atan2(Math.sin(by), Math.cos(by)), -7.3 * dt, 7.3 * dt); }
     this.place(); this.arms.velocity.copy(this.heading).multiplyScalar(speed); this.arms.update(dt);
   }
   goLimp() { this.limp = Limp.from(this.arms.root, this, this.has, this.arms.velocity); this.root.visible = false; this.heading.set(0, 0, 0); this.velocity.set(0, 0, 0); if (this.lostArm) this.bleed(this.limp.parts.map(p => p.bone)); return this.limp; }
   lie(dt) {
     this.pos.copy(this.limp.point(TRUNK)).addScaledVector(UP, -.3); if (this.limp.holders) { this.still = this.down = 0; return; }
-    this.down += dt; this.still = this.limp.speed < .5 ? this.still + dt : 0; if (this.still > .7 || this.down > 5) this.getUp();
+    const landed = this.world.ray(this.limp.point(TRUNK), V(0, -1, 0), .85); this.down += dt; this.still = landed && V().copy(this.limp.parts[TRUNK].body.linvel()).length() < 1.5 ? this.still + dt : 0; if (this.still > .2 || this.down > 4) this.getUp();
   }
   getUp() {
     const { p, r } = this.limp.rootPose(), hit = this.world.ray(this.limp.point(TRUNK).addScaledVector(UP, .2), V(0, -1, 0), 3), ok = hit && pen.containsPoint(hit.point.clone().addScaledVector(UP, .3)), ahead = V(0, 0, 1).applyQuaternion(r).setY(0);

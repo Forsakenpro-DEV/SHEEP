@@ -6,7 +6,7 @@ const up = Object.freeze(V(0, 1, 0)), smooth = t => { t = clamp(t, 0, 1); return
 export const bonesOf = root => { const b = {}; root.traverse(o => { if (o.isBone) b[o.name] = o; }); return b; };   // the loader drops the dots: UpperArm.L is UpperArmL
 const at = b => b.getWorldPosition(V()), facing = b => b.getWorldQuaternion(Q());
 function rotate(bone, by) { const world = facing(bone).premultiply(by); bone.quaternion.copy(facing(bone.parent).invert().multiply(world)); bone.updateMatrixWorld(true); }
-export function frame(fingers, back) { const f = fingers.clone().normalize(), b = back.clone().addScaledVector(f, -back.dot(f)).normalize(); return Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V().crossVectors(f, b), b, f)); }
+export function frame(fingers, back) { const f = fingers.clone().normalize(), b = back.clone().addScaledVector(f, -back.dot(f)).normalize(); return Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(V().crossVectors(b, f), b, f)); }
 
 export class Arms {
   constructor(root, stride = .32, lift = .2) {

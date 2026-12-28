@@ -42,7 +42,7 @@ function spawn(kind) {
 let sheepModel;
 function setMonster(on) {
   claws.letGo(); const from = player.size, floor = player.vr ? player.eye.y - .78 * from : 0; player.monster = on; sheep.root.visible = !on; maw.root.visible = on;
-  if (player.vr) { const k = player.size, local = player.eye.clone().sub(rig.position).divideScalar(from); rig.position.set(player.eye.x, floor + .78 * k + .03, player.eye.z).sub(local.multiplyScalar(k)); rig.scale.setScalar(k); gorilla.reset(); }
+  if (player.vr) { const k = player.size, local = player.eye.clone().sub(rig.position).divideScalar(from); rig.position.set(player.eye.x, floor + .78 * k + .03, player.eye.z).sub(local.multiplyScalar(k)); rig.scale.setScalar(k); gorilla.reset(); gorilla.head = V(player.eye.x, floor + .78 * k + .03, player.eye.z); }
 }
 
 // ---- text: under the crosshair on a screen, on a board in front of you in VR
@@ -53,7 +53,7 @@ function say(text, seconds = 5) {
 }
 
 // ---- VR
-let turned = false, menuDown = false, bodyYaw = 0, headLocal = V(), headYaw = 0; const touching = [null, null];
+let turned = false, bodyYaw = 0, headLocal = V(), headYaw = 0; const touching = [null, null];
 const palm = [V(), V()];
 // Each hand: null or { local, tip (from local), fingers, back, grip 0 to 1, pad } in tracking space
 function readHands(frame, space, session) {
@@ -62,10 +62,10 @@ function readHands(frame, space, session) {
     const i = ['left', 'right'].indexOf(src.handedness); if (i < 0) continue; const pos = p => V().copy(p.transform.position), quat = p => Q().copy(p.transform.orientation);
     if (src.hand) {
       const joint = n => { const j = src.hand.get(n); return j && frame.getJointPose(j, space); }, base = joint('middle-finger-metacarpal'), knuckle = joint('middle-finger-phalanx-proximal'), tip = joint('index-finger-tip'), thumb = joint('thumb-tip'), middle = joint('middle-finger-tip'); if (!base || !knuckle || !tip || !thumb || !middle) continue;
-      const at = pos(base).add(pos(knuckle)).multiplyScalar(.5), q = quat(base); out[i] = { local: at, tip: pos(tip).sub(at), fingers: V(0, 0, -1).applyQuaternion(q), back: V(0, 1, 0).applyQuaternion(q), grip: pos(middle).distanceTo(at) < .065 || pos(tip).distanceTo(pos(thumb)) < .022 ? 1 : 0 };
+      const at = pos(base).add(pos(knuckle)).multiplyScalar(.5), q = quat(base); out[i] = { local: at, tip: pos(tip).sub(at), fingers: V(0, 0, -1).applyQuaternion(q), back: V(0, 1, 0).applyQuaternion(q), grip: pos(middle).distanceTo(at) < .075 || pos(tip).distanceTo(pos(thumb)) < .03 ? 1 : 0 };
     } else if (src.gripSpace) {
       const grip = frame.getPose(src.gripSpace, space); if (!grip) continue; const ray = frame.getPose(src.targetRaySpace, space), q = quat(grip), b = src.gamepad?.buttons || []; pads[i] = src.gamepad;
-      out[i] = { local: pos(grip), tip: V(0, 0, -.1).applyQuaternion(ray ? quat(ray) : q), fingers: V(0, -1, 0).applyQuaternion(q), back: V(i ? 1 : -1, 0, 0).applyQuaternion(q), grip: Math.max(b[0]?.value || 0, b[1]?.value || 0), menu: b[4]?.pressed ? 'pen' : b[5]?.pressed ? 'start' : null, turn: i ? src.gamepad?.axes[2] || 0 : 0 };
+      out[i] = { local: pos(grip), tip: V(0, 0, -.1).applyQuaternion(ray ? quat(ray) : q), fingers: V(0, -1, 0).applyQuaternion(q), back: V(i ? 1 : -1, 0, 0).applyQuaternion(q), grip: Math.max(b[0]?.value || 0, b[1]?.value || 0), turn: i ? src.gamepad?.axes[2] || 0 : 0 };
     }
   }
   return out;
@@ -74,20 +74,19 @@ const off = v => v.clone().multiplyScalar(player.size).applyQuaternion(turnY(rig
 // Puts the player's head above this spot, looking that way
 function goTo(floor, yaw) {
   if (claws) claws.letGo(); if (!player.vr) { player.floor.copy(floor); player.yaw = yaw; pitch = 0; velocity.set(0, 0, 0); return; }
-  rig.rotation.y = yaw - headYaw; rig.position.copy(floor).addScaledVector(UP, .78 * player.size + .03).sub(off(headLocal)); bodyYaw = yaw; gorilla.reset();
+  rig.rotation.y = yaw - headYaw; rig.position.copy(floor).addScaledVector(UP, .78 * player.size + .03).sub(off(headLocal)); bodyYaw = yaw; gorilla.reset(); gorilla.head = rig.position.clone().add(off(headLocal));
 }
 function vrStep(dt, head, yaw, look, hands) {
-  headLocal.copy(head); headYaw = yaw; const stick = hands[1]?.turn || 0, menu = hands[0]?.menu || hands[1]?.menu;
-  if (Math.abs(stick) > .7 && !turned) { const at = rig.position.clone().add(off(head)); rig.rotation.y -= Math.sign(stick) * Math.PI / 4; bodyYaw -= Math.sign(stick) * Math.PI / 4; rig.position.copy(at).sub(off(head)); for (const h of gorilla.hands) h.lost = true; gorilla.last = null; } turned = Math.abs(stick) > (turned ? .4 : .7);
-  if (menu && !menuDown) menu === 'pen' ? goTo(PEN, 0) : goTo(START, 0); menuDown = !!menu;
-  const h0 = off(head), k = player.size, landed = gorilla.tick(dt, rig.position, h0, hands.map(h => h && off(h.local).add(rig.position)), claws.hands.map(h => !!h.limp), k); if (rig.position.y + h0.y < -3) goTo(START, 0);
+  headLocal.copy(head); headYaw = yaw; const stick = hands[1]?.turn || 0;
+  if (Math.abs(stick) > .7 && !turned) { const at = rig.position.clone().add(off(head)); rig.rotation.y -= Math.sign(stick) * Math.PI / 4; bodyYaw -= Math.sign(stick) * Math.PI / 4; rig.position.copy(at).sub(off(head)); for (const h of gorilla.hands) h.lost = true; } turned = Math.abs(stick) > (turned ? .4 : .7);
+  const h0 = off(head), k = player.size, landed = gorilla.tick(dt, rig.position, h0, hands.map(h => h && off(h.local)), claws.hands.map(h => !!h.limp), k);
   const world_ = turnY(rig.rotation.y); player.eye.copy(rig.position).add(off(head)); player.look.copy(look).applyQuaternion(world_); player.yaw = rig.rotation.y + yaw; player.floor.copy(player.eye).addScaledVector(UP, -.78 * k);
   landed.forEach((l, i) => { if (l) { sfx.play('Step', gorilla.hands[i].pos, player.monster ? .5 : .3, player.monster ? .75 : 1.2); player.buzz({ side: i ? 1 : -1 }, .25, 25); } });
   hands.forEach((h, i) => {
     const c = claws.hands[i], a = player.body.sides[i]; if (!h) { c.palm = null; claws.grip(c, false, dummies); a.hold = a.turn = null; a.now = false; a.fist = undefined; touching[i] = null; return; }
     const p = palm[i].copy(gorilla.hands[i].pos), fingers = h.fingers.clone().applyQuaternion(world_), t = p.clone().add(off(h.tip)); c.palm = p; a.hold = p.clone().addScaledVector(fingers, -a.palm * k); a.now = true; a.turn = handTurn(fingers, h.back.clone().applyQuaternion(world_)); a.fist = Math.max(.12, h.grip);
     const b = buttonAt(t, .035 * k) || buttonAt(p, .05 * k) || null; if (b && b !== touching[i] && !c.limp) { press(b); player.buzz(c, .6, 50); } touching[i] = b;
-    if (player.monster) claws.grip(c, h.grip > .5, dummies);
+    if (player.monster) claws.grip(c, h.grip > (c.down ? .25 : .4), dummies);
   });
   if (player.monster) claws.carry(dt);
   const by = player.yaw - bodyYaw, m = player.monster; bodyYaw += clamp(Math.atan2(Math.sin(by), Math.cos(by)), -5 * dt, 5 * dt);
@@ -109,8 +108,8 @@ function mouseStep(dt) {
   const down = c => keys.held.has(c) ? 1 : 0, m = player.monster, k = player.size, r = m ? .36 : .28;
   if (m) { claws.grip(claws.hands[0], keys.left, dummies); claws.grip(claws.hands[1], keys.right, dummies); }
   const want = V(down('KeyD') - down('KeyA'), 0, down('KeyS') - down('KeyW')).normalize().multiplyScalar(m ? 5.5 : 4.6).applyQuaternion(turnY(player.yaw)), change = want.sub(V(velocity.x, 0, velocity.z)); velocity.add(change.clampLength(0, (grounded ? 40 : 9) * dt));
-  velocity.y -= 11 * dt; if (grounded && down('Space')) velocity.y = 4.8; grounded = false; const balls = [V(0, r + .02, 0), V(0, .95 * k - r, 0)], was = player.floor.clone(), steps = Math.max(2, Math.ceil(velocity.length() * dt / .08));
-  for (let i = 0; i < steps; i++) { player.floor.addScaledVector(velocity, dt / steps); if (world.pushOut(player.floor, balls, r, velocity) > .6) grounded = true; } if (player.floor.y < -4) goTo(START, 0);
+  velocity.y -= 11 * dt; if (grounded && down('Space')) velocity.y = 4.8; grounded = false; const balls = [V(0, r + .02, 0), V(0, .95 * k - r, 0)], was = player.floor.clone();
+  if (world.move(player.floor, balls, r, velocity.clone().multiplyScalar(dt), velocity) > .6) grounded = true;
   const moved = player.floor.clone().sub(was).setY(0).length(); if (grounded && (walked += moved) > (m ? 1.35 : .95)) { walked = 0; sfx.play('Step', player.floor, m ? .45 : .22, m ? .75 : 1.2); }
   if (claws.double) pitch += ((claws.cut === 1 ? -.31 : -.56) - pitch) * (1 - Math.exp(-6 * dt)); kick = Math.max(0, kick - dt * 3.5);
   const flat = turnY(player.yaw); player.eye.copy(player.floor).addScaledVector(UP, m ? 1.02 * k : .86); rig.position.copy(player.eye).add(V(0, 0, m ? -.32 : -.1).applyQuaternion(flat)); rig.rotation.y = 0; rig.scale.setScalar(1);
@@ -125,7 +124,9 @@ function mouseStep(dt) {
 }
 
 // ---- one frame of everything that is not the player
+const safe = V();
 function worldStep(dt) {
+  if (world.ray(player.eye, V(0, -1, 0), 40)) safe.copy(player.floor); else goTo(safe.lengthSq() ? safe : START, player.yaw);        // nothing underneath: back to the last good spot
   dummies = dummies.filter(d => d.update(dt, player.floor) || d.destroy()); const n = dt > 1 / 50 ? 2 : 1; world.physics.timestep = dt / n;
   for (let i = 0; i < n; i++) { for (const l of all) l.before_step(); world.physics.step(); for (const l of all) l.after_step(dt / n); }
   gore.update(dt); for (const h of holograms) h.rotation.y -= .314 * dt; if (message > 0 && (message -= dt) <= 0) $('say').textContent = ''; sfx.ears(player.eye, player.look, UP);
@@ -136,12 +137,12 @@ renderer.setAnimationLoop((time, frame) => {
   const session = renderer.xr.getSession();
   if (session && frame && dt > 0) {
     const space = renderer.xr.getReferenceSpace(), viewer = frame.getViewerPose(space);
-    if (viewer) { const look = V(0, 0, -1).applyQuaternion(Q().copy(viewer.transform.orientation)), head = V().copy(viewer.transform.position); if (Math.hypot(look.x, look.z) > .1) headYaw = Math.atan2(-look.x, -look.z); if (!player.vr) enter(head); vrStep(dt, head, headYaw, look, readHands(frame, space, session)); worldStep(dt); }
+    if (viewer) { const look = V(0, 0, -1).applyQuaternion(Q().copy(viewer.transform.orientation)), head = V().copy(viewer.transform.position); if (Math.hypot(look.x, look.z) > .1) headYaw = Math.atan2(-look.x, -look.z); if (!player.vr) enter(head, headYaw); vrStep(dt, head, headYaw, look, readHands(frame, space, session)); worldStep(dt); }
   } else if (playing() && dt > 0) { mouseStep(dt); worldStep(dt); }
   renderer.render(scene, camera);
 });
 
-function enter(head) { const l = renderer.xr.getBaseLayer(); gore.lens((l?.framebufferHeight || l?.textureHeight || innerHeight) / renderer.domElement.height); claws.letGo(); player.vr = true; headLocal.copy(head); rig.scale.setScalar(player.size); goTo(player.monster ? PEN : START, 0); $('menu').classList.remove('on'); say('Swing your arms and push off the floor to move. Press A or X to go to The Pen.', 10); }
+function enter(head, yaw = 0) { headYaw = yaw; const l = renderer.xr.getBaseLayer(); gore.lens((l?.framebufferHeight || l?.textureHeight || innerHeight) / renderer.domElement.height); claws.letGo(); player.vr = true; headLocal.copy(head); rig.scale.setScalar(player.size); goTo(player.monster ? PEN : START, 0); $('menu').classList.remove('on'); say('Swing your arms and push off the floor to move. The Pen is upstairs.', 10); }
 renderer.xr.addEventListener('sessionend', () => { claws.letGo(); player.vr = false; gore.lens(1); for (const b of [sheep, maw]) for (const a of b.sides) { a.hold = a.turn = null; a.now = false; } for (const h of claws.hands) h.palm = null; player.floor.copy(START); player.yaw = 0; velocity.set(0, 0, 0); board.visible = false; fit(); mouseStep(1 / 60); $('menu').classList.add('on'); });
 async function startVR() {
   sfx.wake(); $('vr').disabled = true;
