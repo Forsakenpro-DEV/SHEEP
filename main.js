@@ -41,14 +41,14 @@ function press(name) {
   if (!kind) { const want = name.includes('Marrow') ? 'marrow' : 'maw'; become(player.who === want ? 'sheep' : want); if (player.who === 'maw') sfx.play('Snarl', player.eye.clone().addScaledVector(player.look, .3)); say(TOLD[player.who], 8); }
   else if (kind === 'Clear') dummies = dummies.filter(d => pad && d.pad !== pad - 1 || d.destroy()); else spawn(kind, pad - 1);
 }
-const TOLD = { sheep: 'You are a sheep again.', maw: 'You are MAW. Grab a sheep with both hands and pull it apart.', get marrow() { return player.vr ? 'You are MARROW. A spear grows from each wrist. Pull it out with the other hand and throw it.' : 'You are MARROW. A spear grows from each wrist. E pulls one out, click throws it.'; } };
+const TOLD = { sheep: 'You are a sheep again.', maw: 'You are MAW. Grab a sheep with both hands and pull it apart.', get marrow() { return player.vr ? 'You are MARROW. Keep an empty hand squeezed to grow a spear under its wrist. Squeeze and stab a wall with it to climb, or pull it out with the other hand and throw it.' : 'You are MARROW. Hold E to grow spears under your wrists. Hold click at a wall to climb with them, or E pulls one out and click throws it.'; } };
 // One dummy to a pad: a new one takes the place of the old
 function spawn(kind, k = 0) {
   dummies = dummies.filter(d => d.pad !== k || d.destroy()); const pad = V(...data.pads[k]), to = player.floor.clone().sub(pad), d = new Dummy(world, scene, sheepModel, kind, pad.addScaledVector(UP, .03), Math.atan2(to.x, to.z)); d.pad = k; dummies.push(d); return d;
 }
 let sheepModel;
 function become(who) {
-  claws.letGo(); spears.clear(); const from = player.scale, floor = player.vr ? player.eye.y - .78 * player.size : 0; player.who = who; for (const n in bodies) bodies[n].root.visible = n === who;
+  claws.letGo(); spears.clear(); climb = null; const from = player.scale, floor = player.vr ? player.eye.y - .78 * player.size : 0; player.who = who; for (const n in bodies) bodies[n].root.visible = n === who;
   if (player.vr) { const k = player.size, local = player.eye.clone().sub(rig.position).divideScalar(from); rig.position.set(player.eye.x, floor + .78 * k + .03, player.eye.z).sub(local.multiplyScalar(player.scale)); rig.scale.setScalar(player.scale); gorilla.reset(); gorilla.head = V(player.eye.x, floor + .78 * k + .03, player.eye.z); }
 }
 
@@ -81,6 +81,7 @@ function readHands(frame, space, session) {
 const off = v => v.clone().multiplyScalar(player.scale).applyQuaternion(turnY(rig.rotation.y));
 // Puts the player's head above this spot, looking that way
 function goTo(floor, yaw) {
+  climb = null; for (const h of spears?.hands || []) h.pin = null;
   if (claws) claws.letGo(); if (!player.vr) { player.floor.copy(floor); player.yaw = yaw; pitch = 0; velocity.set(0, 0, 0); return; }
   rig.rotation.y = yaw - headYaw; rig.position.copy(floor).addScaledVector(UP, .78 * player.size + .03).sub(off(headLocal)); bodyYaw = yaw; gorilla.reset(); gorilla.head = rig.position.clone().add(off(headLocal));
 }
@@ -89,14 +90,14 @@ function vrStep(dt, head, yaw, look, hands) {
   rested -= dt;
   headLocal.copy(head); headYaw = yaw; const stick = hands[1]?.turn || 0;
   if (Math.abs(stick) > .7 && !turned) { const at = rig.position.clone().add(off(head)); rig.rotation.y -= Math.sign(stick) * Math.PI / 4; bodyYaw -= Math.sign(stick) * Math.PI / 4; rig.position.copy(at).sub(off(head)); gorilla.turn(-Math.sign(stick) * Math.PI / 4); } turned = Math.abs(stick) > (turned ? .4 : .7);
-  const h0 = off(head), k = player.size, landed = gorilla.tick(dt, rig.position, h0, hands.map(h => h && off(h.local)), claws.hands.map((h, i) => !!h.limp || !!spears.hands[i].held), k, player.who === 'maw');
+  const h0 = off(head), k = player.size, landed = gorilla.tick(dt, rig.position, h0, hands.map(h => h && off(h.local)), claws.hands.map((h, i) => !!h.limp || !!spears.hands[i].held), k, player.who === 'maw', spears.hands.map(h => h.pin));
   const world_ = turnY(rig.rotation.y); player.eye.copy(rig.position).add(off(head)); player.look.copy(look).applyQuaternion(world_); player.yaw = rig.rotation.y + yaw; player.floor.copy(player.eye).addScaledVector(UP, -.78 * k);
   landed.forEach((l, i) => { if (l) { sfx.play('Step', gorilla.hands[i].pos, player.is.step, player.is.pitch); player.buzz({ side: i ? 1 : -1 }, .25, 25); } });
   hands.forEach((h, i) => {
     const c = claws.hands[i], a = player.body.sides[i]; if (!h) { c.palm = null; claws.grip(c, false, dummies); spears.grip(i); a.hold = a.turn = null; a.now = false; a.fist = undefined; touching[i] = null; return; }
-    const p = palm[i].copy(gorilla.hands[i].pos), fingers = h.fingers.clone().applyQuaternion(world_), t = p.clone().add(off(h.tip)); c.palm = p; a.hold = p.clone().addScaledVector(fingers, -a.palm * k); a.now = true; a.turn = handTurn(fingers, h.back.clone().applyQuaternion(world_)); a.fist = (h.close || [h.grip, h.grip, h.grip]).map(x => Math.max(c.limp || spears.hands[i].held ? .8 : .12, x));
+    const p = palm[i].copy(gorilla.hands[i].pos), fingers = h.fingers.clone().applyQuaternion(world_), back = h.back.clone().applyQuaternion(world_), t = p.clone().add(off(h.tip)); c.palm = p; a.hold = p.clone().addScaledVector(fingers, -a.palm * k); a.now = true; a.turn = handTurn(fingers, back); a.fist = (h.close || [h.grip, h.grip, h.grip]).map(x => Math.max(c.limp || spears.hands[i].held ? .8 : .12, x));
     const b = buttonAt(t, .035 * k) || buttonAt(p, .05 * k) || null; if (b && b !== touching[i] && !c.limp && rested <= 0) { rested = .5; press(b); player.buzz(c, .6, 50); } touching[i] = b;
-    const spear = spears.grip(i, p, off(h.tip).normalize(), h.grip, !!c.limp); if (player.monster) spear ? c.down = true : claws.grip(c, h.grip > (c.down ? .25 : .4), dummies);
+    const spear = spears.grip(i, p, fingers, back, h.grip, !!c.limp); if (player.monster) spear ? c.down = true : claws.grip(c, h.grip > (c.down ? .25 : .4), dummies);
   });
   if (player.monster) claws.carry(dt);
   const by = player.yaw - bodyYaw, m = player.who === 'maw'; bodyYaw += clamp(Math.atan2(Math.sin(by), Math.cos(by)), -5 * dt, 5 * dt);
@@ -105,7 +106,7 @@ function vrStep(dt, head, yaw, look, hands) {
 }
 
 // ---- mouse and keyboard
-const keys = { held: new Set(), left: false, right: false, click: false, toss: false }; let pitch = 0, velocity = V(), grounded = false, walked = 0, nextHit = 0;
+const keys = { held: new Set(), left: false, right: false, click: false, toss: false }; let climb = null, off_ = 0, pitch = 0, velocity = V(), grounded = false, walked = 0, nextHit = 0;
 const playing = () => document.pointerLockElement === renderer.domElement;
 function lock() { sfx.wake(); renderer.domElement.requestPointerLock()?.catch?.(() => say('Click once more to play.')); }
 addEventListener('keydown', e => { if (!playing() || e.repeat) return; keys.held.add(e.code); if (e.code === 'Space') e.preventDefault(); if (e.code === 'KeyF') keys.toss = true; if (e.code === 'KeyE') spears.key(); if (e.code === 'KeyP') goTo(PEN, 0); if (e.code === 'KeyR') goTo(START, 0); });
@@ -114,11 +115,24 @@ addEventListener('mousedown', e => { if (!playing()) return; if (e.button === 0)
 addEventListener('mousemove', e => { if (playing()) { player.yaw -= e.movementX * .0025; pitch = clamp(pitch - e.movementY * .0025, -1.45, 1.45); } });
 document.addEventListener('pointerlockchange', () => { const on = playing(); $('menu').classList.toggle('on', !on && ready && !player.vr); $('dot').hidden = !on; keys.held.clear(); keys.left = keys.right = keys.click = keys.toss = false; if (!on) claws?.letGo(); });
 
+// MARROW with a mouse: hold a click at a wall to hang on the grown spears. W and S go up and down, A and D sideways, Space jumps off
+function wallAhead() {
+  if (!spears.hands.some(h => h.grown >= 1) || spears.holding || claws.full) return null; const dir = V(0, 0, -1).applyQuaternion(turnY(player.yaw)), k = player.size;
+  for (const y of [.86, .35]) { const h = world.ray(player.floor.clone().addScaledVector(UP, y * k), dir, 1.15 * k); if (h && Math.abs(h.normal.y) < .5) return { dir, far: h.distance, point: h.point }; } return null;
+}
+function climbStep(dt, down) {
+  const wall = (off_ -= dt) <= 0 && (keys.left || keys.right) ? wallAhead() : null;
+  if (!wall) { if (climb && down('KeyW') && (keys.left || keys.right) && off_ <= 0) velocity.copy(climb.dir).multiplyScalar(2).addScaledVector(UP, 3.4); climb = null; return false; }      // past the top edge: up and over
+  if (down('Space')) { velocity.copy(wall.dir).multiplyScalar(-3).addScaledVector(UP, 4.5); off_ = .5; climb = null; return true; }
+  climb = { ...wall, at: climb?.at || [null, null] }; velocity.set(down('KeyD') - down('KeyA'), 0, 0).multiplyScalar(1.6).applyQuaternion(turnY(player.yaw)).addScaledVector(UP, 2.4 * (down('KeyW') - down('KeyS'))).addScaledVector(wall.dir, clamp((wall.far - .75 * player.size) * 6, -2, 2)); return true;
+}
 function mouseStep(dt) {
-  const down = c => keys.held.has(c) ? 1 : 0, m = player.monster, big = player.who === 'maw', k = player.size, r = big ? .36 : .28 * Math.min(1.1, k), armed = spears.holding;
+  const down = c => keys.held.has(c) ? 1 : 0, m = player.monster, big = player.who === 'maw', k = player.size, r = big ? .36 : .28 * Math.min(1.1, k), armed = spears.holding; for (const h of spears.hands) h.grow = !armed && !climb && !!down('KeyE');
   if (m && !armed) { claws.grip(claws.hands[0], keys.left, dummies); claws.grip(claws.hands[1], keys.right, dummies); }
-  const want = V(down('KeyD') - down('KeyA'), 0, down('KeyS') - down('KeyW')).normalize().multiplyScalar((big ? 5.5 : 4.6) * (armed ? .45 : 1)).applyQuaternion(turnY(player.yaw)), change = want.sub(V(velocity.x, 0, velocity.z)); velocity.add(change.clampLength(0, (grounded ? 40 : 9) * dt));
-  velocity.y -= 11 * dt; if (grounded && down('Space')) velocity.y = 4.8; grounded = false; const balls = [V(0, r + .02, 0), V(0, .95 * k - r, 0)], was = player.floor.clone();
+  const hang = climbStep(dt, down);
+  if (!hang) { const want = V(down('KeyD') - down('KeyA'), 0, down('KeyS') - down('KeyW')).normalize().multiplyScalar((big ? 5.5 : 4.6) * (armed ? .45 : 1)).applyQuaternion(turnY(player.yaw)), change = want.sub(V(velocity.x, 0, velocity.z)); velocity.add(change.clampLength(0, (grounded ? 40 : 9) * dt));
+  velocity.y -= 11 * dt; }
+  if (!hang && grounded && down('Space')) velocity.y = 4.8; grounded = false; const balls = [V(0, r + .02, 0), V(0, .95 * k - r, 0)], was = player.floor.clone();
   if (world.move(player.floor, balls, r, velocity.clone().multiplyScalar(dt), velocity) > .6) grounded = true;
   const moved = player.floor.clone().sub(was).setY(0).length(); if (grounded && (walked += moved) > player.is.stride) { walked = 0; sfx.play('Step', player.floor, player.is.walk, player.is.pitch); }
   if (claws.double) pitch += ((claws.cut === 1 ? -.31 : -.56) - pitch) * (1 - Math.exp(-6 * dt)); kick = Math.max(0, kick - dt * 3.5);
@@ -126,11 +140,17 @@ function mouseStep(dt) {
   camera.position.set(0, 0, 0); camera.rotation.set(pitch + .087 * kick * Math.cos(kick * 14), player.yaw, .07 * kick * Math.sin(kick * 18), 'YXZ'); rig.updateMatrixWorld(true); player.look.set(0, 0, -1).applyQuaternion(camera.quaternion);
   const arms = player.body; arms.root.position.copy(player.floor).addScaledVector(UP, FLOAT * k); arms.root.quaternion.copy(turnY(player.yaw + Math.PI)); arms.root.updateMatrixWorld(true);
   const hit = world.ray(player.eye, player.look, 2.6), button = hit && !claws.full && buttonAt(hit.point, .02), part = !button && m && !armed && !claws.hands.every(h => h.limp) && claws.find(claws.hands[claws.hands[1].limp ? 0 : 1], dummies);
-  $('aim').textContent = button ? 'Click: ' + (LABEL[button.split('_')[1]] || (w => player.who === w.toLowerCase() ? 'go back to a sheep' : 'be ' + w)(button.includes('Marrow') ? 'MARROW' : 'MAW')) : part ? `${claws.hands[0].limp ? 'Right click too: grab the ' : claws.hands[1].limp ? 'Left click too: grab the ' : 'Left or right click: grab the '}${['body', 'head', '', 'arm', '', 'arm'][part.part]}` : armed ? 'Click: throw it' : '';
+  $('aim').textContent = button ? 'Click: ' + (LABEL[button.split('_')[1]] || (w => player.who === w.toLowerCase() ? 'go back to a sheep' : 'be ' + w)(button.includes('Marrow') ? 'MARROW' : 'MAW')) : part ? `${claws.hands[0].limp ? 'Right click too: grab the ' : claws.hands[1].limp ? 'Left click too: grab the ' : 'Left or right click: grab the '}${['body', 'head', '', 'arm', '', 'arm'][part.part]}` : armed ? armed.held.used ? 'Click: drop it' : 'Click: throw it' : m && !climb && wallAhead() ? 'Hold click: climb' : '';
   if (keys.click && (nextHit -= dt) <= 0 && !claws.hands[0].limp) { nextHit = .4; arms.swing(0); if (button) press(button); else if (armed) spears.letGo(armed, player.look.clone().multiplyScalar(9).addScaledVector(UP, .6)); else sfx.play('Swing', player.eye, player.who === 'marrow' ? .08 : .6, big ? .9 : 1.15); } else nextHit -= dt;
   if (keys.toss && m) claws.toss(player.look.clone().multiplyScalar(9).addScaledVector(UP, 2)); keys.click = keys.toss = false;
   if (player.monster) claws.carry(dt);
-  arms.sides.forEach((a, i) => { const h = claws.hands[i]; h.palm = null; a.now = false; a.turn = null; a.fist = undefined; a.hold = spears.hands[i].held ? spears.hands[i].held.mesh.localToWorld(V(0, .28, 0)) : player.monster && h.limp ? h.at : null; }); arms.velocity.set(velocity.x, 0, velocity.z).multiplyScalar(grounded ? 1 : 0); arms.hideHead = true; arms.update(dt, camera); board.visible = false;
+  arms.sides.forEach((a, i) => { const h = claws.hands[i]; h.palm = null; a.now = false; a.turn = null; a.fist = undefined; a.hold = player.monster && h.limp ? h.at : null; const s = spears.hands[i];
+    if (s.held) { const right = V(s.side, 0, 0).applyQuaternion(flat), aim = player.look.clone().setY(player.look.y * .5).normalize(), fingers = V().crossVectors(aim, right).multiplyScalar(s.side).normalize(), at = player.eye.clone().addScaledVector(right, .34 * k).addScaledVector(UP, -.38 * k).addScaledVector(aim, .4 * k); spears.carry(s, at, fingers, right); a.hold = at.clone().addScaledVector(fingers, -a.palm * k); a.turn = handTurn(fingers, right); }
+    else if (climb && s.grown >= 1) {                                    // the hands go up the wall one after the other, half a step apart
+      const y = .55 * (Math.round((player.eye.y + .12 * k) / .55 + i / 2) - i / 2), to = V(climb.point.x, y, climb.point.z).addScaledVector(V(s.side, 0, 0).applyQuaternion(flat), .27 * k).addScaledVector(climb.dir, -.42 * k), was = climb.at[i];
+      if (!was || Math.abs(was.y - y) > .3 && !s.moving) { s.moving = true; spears.stick(s, to); } if (was && Math.abs(was.y - y) < .02) s.moving = false; climb.at[i] = was ? was.lerp(to, 1 - Math.exp(-16 * dt)) : to; a.hold = climb.at[i].clone(); a.turn = handTurn(climb.dir, UP); }
+    else if (m && s.grown > .02 && !h.limp) { const right = V(s.side, 0, 0).applyQuaternion(flat), aim = player.look.clone().setY(player.look.y * .5).normalize(); a.hold = player.eye.clone().addScaledVector(right, .36 * k).addScaledVector(UP, -.36 * k).addScaledVector(aim, .3 * k); a.turn = handTurn(aim, UP); } });      // hands up, or the points would be in the floor      // low at the side, arm down, thumb and point forward
+  arms.velocity.set(velocity.x, 0, velocity.z).multiplyScalar(grounded ? 1 : 0); arms.hideHead = true; arms.update(dt, camera); board.visible = false;
 }
 
 // ---- one frame of everything that is not the player
@@ -165,7 +185,7 @@ async function load() {
   const get = async f => { const r = await fetch(f); if (!r.ok) throw new Error('missing ' + f); return r; };
   const [w, d, map, holo, sheepRoot, mawRoot, marrowRoot] = await Promise.all([step(get('./models/fold.col').then(r => r.arrayBuffer()).then(World.make)), step(get('./models/fold.json').then(r => r.json())), step(model('fold')), step(model('holo')), step(model('sheep')), step(model('maw')), model('marrow'), step(sfx.load())]);
   world = w; data = d; data.boxes = {}; for (const n in d.buttons) data.boxes[n] = new THREE.Box3(V(...d.buttons[n][0]), V(...d.buttons[n][1])); sheepModel = sheepRoot; setup(world, scene, sheepModel); await step(gore.load(world, scene));
-  scene.add(map, holo, dome(), sparks(), glows(data.lamps), mirror(data.mirror, () => player.body, [board])); holograms = holo.children.filter(o => o.name === 'Maw_Hologram'); const { clone } = await import('./lib/SkeletonUtils.js'), { dress } = await import('./limp.js');
+  scene.add(map, holo, dome(), sparks(), glows(data.lamps), mirror(data.mirror, () => player.body, [board])); holograms = holo.children.filter(o => ['Maw_Hologram', 'Marrow_Hologram'].includes(o.name)); const { clone } = await import('./lib/SkeletonUtils.js'), { dress } = await import('./limp.js');
   const mine = clone(sheepModel); dress(mine, () => true); bodies.sheep = new Arms(mine); bodies.maw = new Arms(mawRoot, .5, .28); bodies.marrow = new Arms(marrowRoot, .36, .16); mawRoot.scale.setScalar(WHO.maw.size); marrowRoot.scale.setScalar(WHO.marrow.size); scene.add(mine, mawRoot, marrowRoot); gorilla = new Gorilla(world); claws = new Claws(world, player); spears = new Spears(world, scene, player); become('sheep'); player.floor.copy(START); await step();
   mouseStep(1 / 60); renderer.compile(scene, camera); await step(); ready = true; $('black').remove(); $('menu').classList.add('on');
   const vr = await navigator.xr?.isSessionSupported('immersive-vr').catch(() => false); $('vr').disabled = !vr; $('vr').textContent = vr ? 'Enter VR' : isSecureContext ? 'No VR headset found' : 'VR needs an https link'; $('vr').onclick = startVR; $('pc').onclick = lock;

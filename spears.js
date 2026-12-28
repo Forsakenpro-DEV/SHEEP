@@ -1,5 +1,6 @@
-// MARROW's bone spears. One grows out of the back of each wrist. The other hand pulls it out, and an arm swing throws it.
-// Full strength for 8 m, harmless from 11. A spear never catches a sheep: it slows it for a few seconds, or until someone pulls it out.
+// A grown one points forward from under the wrist, and is a climbing spike: stabbed into a surface by a squeezing hand it holds until that hand opens.
+// MARROW's bone spears. Squeezing an empty hand grows one under that wrist. The other hand pulls it out, and an arm swing throws it. Each one is good for one throw.
+// A throw that is nearly right bends a little towards the sheep. Full strength for 8 m, harmless from 11. A spear never catches a sheep: it slows it for a few seconds, or until someone pulls it out.
 import * as THREE from 'three';
 import { V, Q, UP, clamp } from './world.js';
 import { at, facing } from './arms.js';
@@ -8,7 +9,7 @@ import * as gore from './gore.js';
 import * as sfx from './sfx.js';
 
 export const GROW = 4, STRONG = 8, SPENT = 11, SLOW = 3;
-const LONG = .78, THROW = 1.5, FASTEST = 15, FALL = 3.2, LIES = 8, THICK = { [TRUNK]: .32, [HEAD]: .22, [ARML]: .16, [ARMR]: .16 };
+const LONG = .78, THROW = 1.5, FASTEST = 15, FALL = 3.2, LIES = 8, NEAR = .21, BEND = .105, DEEP = .12, THICK = { [TRUNK]: .32, [HEAD]: .22, [ARML]: .16, [ARMR]: .16 };
 export const power = far => clamp((SPENT - far) / (SPENT - STRONG), 0, 1);
 
 // Along +Y: a wet root, a crooked shaft with knuckles in it, a split point
@@ -21,20 +22,31 @@ function shape() {
 
 export class Spears {
   constructor(world, scene, player) {
-    Object.assign(this, { world, scene, player, geometry: shape(), material: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), loose: [], hands: [-1, 1].map(side => ({ side, grown: 0, held: null, down: false, was: [], bud: null })) });
+    Object.assign(this, { world, scene, player, geometry: shape(), material: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), loose: [], hands: [-1, 1].map(side => ({ side, grown: 0, grow: false, held: null, pin: null, in: null, last: null, down: false, was: [], bud: null })) });
     for (const h of this.hands) { h.bud = this.mesh(); h.bud.visible = false; }
   }
   mesh() { const m = new THREE.Mesh(this.geometry, this.material); m.frustumCulled = false; this.scene.add(m); return m; }
   get armed() { return this.player.who === 'marrow'; }
-  // Along the back of the forearm and away from it, so it never gets between the hand and the floor
-  bud(h) { const a = this.player.body.sides[h.side < 0 ? 0 : 1], w = at(a.hand), up = at(a.fore).sub(w).normalize(), out = V(0, 1, 0).applyQuaternion(facing(a.hand).multiply(a.basis.clone().invert())); return { from: w.addScaledVector(out, .02 * this.player.size).addScaledVector(up, .05), dir: up.multiplyScalar(.86).addScaledVector(out, .5).normalize() }; }
+  // Out from under the wrist, forward past the palm and the fingers
+  spike(fingers, back) { return fingers.clone().addScaledVector(back, -.1).normalize(); }
+  bud(h) { const a = this.player.body.sides[h.side < 0 ? 0 : 1], turn = facing(a.hand).multiply(a.basis.clone().invert()), back = V(0, 1, 0).applyQuaternion(turn); return { from: at(a.hand).addScaledVector(back, -.045 * this.player.size), dir: this.spike(V(0, 0, 1).applyQuaternion(turn), back) }; }
+  // VR: does this hand hang on its spear? It goes in by stabbing with a squeezed hand, or by squeezing when it is already in something
+  stab(h, i, palm, fingers, back, fresh) {
+    const k = this.player.size, dir = this.spike(fingers, back), from = palm.clone().addScaledVector(fingers, -this.player.body.sides[i].palm * k), n = LONG * k, into = h.last ? palm.clone().sub(h.last).dot(dir) / this.dt : 0; h.last = palm.clone();
+    if (into > 1) { const d = (this.dummies || []).find(d => !d.caught && !d.limp && [TRUNK, HEAD, ARML, ARMR].some(p => { if (!d.has[p]) return false; const c = d.point(p); return c.distanceTo(from.clone().addScaledVector(dir, clamp(c.clone().sub(from).dot(dir), 0, n))) < THICK[p]; })); if (d && d !== h.in) { d.slow = SLOW; const spot = d.point(TRUNK); gore.stain(spot, V(0, -1, 0), 2, .3); sfx.play('Splat', spot, .4, 1.3); this.player.buzz(h, .8, 80); } h.in = d; } else if (into < -.5) h.in = null;
+    if (h.pin || !h.down || !(fresh || into > .7)) return; const hit = this.world.ray(from, dir, n - DEEP * k); if (!hit) return;
+    h.pin = palm.clone(); this.put(h.bud, from.addScaledVector(back, -.045 * k), dir, k); this.stick(h, hit.point);
+  }
+  stick(h, p) { sfx.play('Impact', p, .12, 1.6); this.player.buzz(h, .7, 60); this.sticks = (this.sticks || 0) + 1; }
   put(m, from, dir, size) { m.position.copy(from); m.quaternion.setFromUnitVectors(UP, dir); m.scale.setScalar(size); }
+  // In a fist: the shaft lies across the palm under the closed fingers, and the point comes out on the thumb's side
+  carry(h, palm, fingers, back) { const k = this.player.size, aim = V().crossVectors(back, fingers).multiplyScalar(h.side).normalize(); this.put(h.held.mesh, palm.clone().addScaledVector(back, -.022 * k).addScaledVector(aim, -.4 * LONG * k), aim, k); }
   along(m, p) { const d = V(0, 1, 0).applyQuaternion(m.quaternion), n = LONG * m.scale.y; return p.distanceTo(m.position.clone().addScaledVector(d, clamp(p.clone().sub(m.position).dot(d), 0, n))); }
 
-  // What a hand with this palm could take: a grown spear on the other wrist, one that sticks in a sheep, one on the floor
+  // What a hand with this palm could take: a grown spear on the other wrist, or one that sticks in a sheep. Not one that has been thrown and lies around
   reach(h, palm, far) {
-    const o = this.hands[h.side < 0 ? 1 : 0]; if (this.armed && o.grown >= 1 && this.along(o.bud, palm) < far) return { wrist: o };
-    let best = null; for (const s of this.loose) if (!s.flying) { const d = this.along(s.mesh, palm); if (d < far) { far = d; best = { spear: s }; } } return best;
+    const o = this.hands[h.side < 0 ? 1 : 0]; if (this.armed && o.grown >= 1 && !o.pin && this.along(o.bud, palm) < far) return { wrist: o };
+    let best = null; for (const s of this.loose) if (s.sheep) { const d = this.along(s.mesh, palm); if (d < far) { far = d; best = { spear: s }; } } return best;
   }
   take(h, f) {
     let s = f.spear; if (f.wrist) { f.wrist.grown = 0; f.wrist.bud.visible = false; s = { mesh: this.mesh() }; sfx.play('Tear', f.wrist.bud.position, .10, 2.1); this.player.buzz(f.wrist, .7, 90); } else { this.loose.splice(this.loose.indexOf(s), 1); this.free(s); }
@@ -42,31 +54,36 @@ export class Spears {
   }
   free(s) { if (!s.sheep) return; s.sheep.slow = 0; gore.stain(s.mesh.position, V(0, -1, 0), 2, .25); sfx.play('Guts', s.mesh.position, .25, 1.3); s.sheep = null; }
   // VR: true while this hand is busy with a spear, so it grabs nothing else
-  grip(i, palm, aim, squeeze, busy) {
-    const h = this.hands[i]; if (!palm) { if (h.held) this.letGo(h); h.down = false; return false; }
-    const on = squeeze > (h.down ? .25 : .4); if (h.held) { h.was.push(palm.clone()); if (h.was.length > 7) h.was.shift(); this.put(h.held.mesh, palm.clone().addScaledVector(aim, -.36 * LONG * this.player.size), aim, this.player.size); if (!on) this.letGo(h); }
+  grip(i, palm, fingers, back, squeeze, busy) {
+    const h = this.hands[i]; h.grow = false; if (!palm) { if (h.held) this.letGo(h); h.down = false; h.pin = h.last = null; return false; }
+    const on = squeeze > (h.down ? .25 : .4); if (h.held) { h.was.push(palm.clone()); if (h.was.length > 7) h.was.shift(); this.carry(h, palm, fingers, back); if (!on) this.letGo(h); }
     else if (on && !h.down && !busy) { const f = this.reach(h, palm, .17 * this.player.size); if (f) this.take(h, f); }
-    h.down = on; return !!h.held;
+    const fresh = on && !h.down; h.down = on; h.grow = on && !h.held && !busy; if (!on || h.grown < 1) h.pin = null; if (this.armed && h.grown >= 1 && !h.held && !busy) this.stab(h, i, palm, fingers, back, fresh); return !!(h.held || h.pin);
   }
   letGo(h, v) {
     const s = h.held, n = h.was.length; h.held = null; if (!this.player.vr) s.mesh.position.copy(this.player.eye).addScaledVector(this.player.look, .2);      // with a mouse it flies from the middle of the view, so it goes where you aim
-    v ??= n > 3 ? h.was[n - 1].clone().sub(h.was[n - 4]).divideScalar(3 * this.dt) : V(); v.multiplyScalar(THROW).clampLength(0, FASTEST); const hard = v.length() > 3.5 && this.armed;
+    v ??= n > 3 ? h.was[n - 1].clone().sub(h.was[n - 4]).divideScalar(3 * this.dt) : V(); v.multiplyScalar(THROW).clampLength(0, FASTEST); const hard = v.length() > 3.5 && this.armed && !s.used; if (hard) this.assist(s.mesh.position, v); s.used = true;
     Object.assign(s, { flying: true, from: s.mesh.position.clone(), v, hard, age: 0, sheep: null }); this.loose.push(s); if (hard) sfx.play('Swing', s.from, .12, 1.5);
   }
-  // Mouse: E pulls one out, a click throws it where you look. E next to one that sticks in a sheep pulls that out
+  // Turns the throw at most BEND towards the sheep nearest its path, and only if it was within NEAR of it
+  assist(from, v) {
+    const speed = v.length(), dir = v.clone().normalize(); let best = NEAR, to = null;
+    for (const d of this.dummies || []) if (!d.caught && !d.limp) { const p = d.point(TRUNK), t = p.distanceTo(from) / speed; if (t * speed > SPENT || this.world.blocked(from, p)) continue; p.addScaledVector(d.heading, d.arms.velocity.length() * t).addScaledVector(UP, FALL * t * t / 2); const w = p.sub(from).normalize(), a = w.angleTo(dir); if (a < best) { best = a; to = w; } }
+    if (to) v.copy(dir.lerp(to, Math.min(1, BEND / Math.max(best, 1e-4))).setLength(speed));
+  }
+  // Mouse: holding E grows them, then E pulls one out and a click throws it where you look. E next to one that sticks in a sheep pulls that out
   key() {
-    const h = this.hands.find(h => h.held); if (h) return this.letGo(h, V()); const { eye, look } = this.player, near = this.loose.find(s => !s.flying && [.6, 1.2, 1.8, 2.4].some(d => this.along(s.mesh, eye.clone().addScaledVector(look, d)) < .3)), wrist = this.armed && this.hands.find(h => h.grown >= 1);
+    const h = this.hands.find(h => h.held); if (h) return this.letGo(h, V()); const { eye, look } = this.player, near = this.loose.find(s => s.sheep && [.6, 1.2, 1.8, 2.4].some(d => this.along(s.mesh, eye.clone().addScaledVector(look, d)) < .3)), wrist = this.armed && this.hands.find(h => h.grown >= 1);
     if (near) this.take(this.hands[1], { spear: near }); else if (wrist) this.take(this.hands[wrist.side < 0 ? 1 : 0], { wrist });
   }
   get holding() { return this.hands.find(h => h.held); }
-  clear() { for (const h of this.hands) { h.grown = 0; h.bud.visible = false; h.held?.mesh.removeFromParent(); h.held = null; } }      // turned into someone else
+  clear() { for (const h of this.hands) { h.grown = 0; h.pin = h.in = h.last = null; h.bud.visible = false; h.held?.mesh.removeFromParent(); h.held = null; } }      // turned into someone else
 
   update(dt, dummies) {
-    this.dt = dt; const k = this.player.size;
+    this.dt = dt; this.dummies = dummies; const k = this.player.size;
     for (const h of this.hands) {
-      if (this.armed && !h.held) { const was = h.grown; h.grown = Math.min(1, h.grown + dt / GROW); if (was < .02 && h.grown >= .02 || was < .6 && h.grown >= .6) sfx.play('Impact', h.bud.position, .05, 2.4); if (was < 1 && h.grown === 1) this.player.buzz(h, .35, 40); }
-      h.bud.visible = this.armed && h.grown > .02; if (h.bud.visible) { const { from, dir } = this.bud(h); this.put(h.bud, from, dir, k); h.bud.scale.set(k * (.5 + .5 * h.grown), k * h.grown, k * (.5 + .5 * h.grown)); }
-      if (h.held && !this.player.vr) { const a = this.player.look, p = this.player.eye.clone().add(V(h.side * .28, -.2, 0).applyQuaternion(Q().setFromAxisAngle(UP, this.player.yaw))).addScaledVector(a, .25); this.put(h.held.mesh, p, a, k); }
+      if (this.armed && h.grow && h.grown < 1) { const was = h.grown; h.grown = Math.min(1, h.grown + dt / GROW); if (was < .02 && h.grown >= .02 || was < .6 && h.grown >= .6) sfx.play('Impact', h.bud.position, .05, 2.4); if (was < 1 && h.grown === 1) this.player.buzz(h, .35, 40); }
+      h.bud.visible = this.armed && h.grown > .02; if (h.bud.visible && !h.pin) { const { from, dir } = this.bud(h); this.put(h.bud, from, dir, k); h.bud.scale.set(k * (.5 + .5 * h.grown), k * h.grown, k * (.5 + .5 * h.grown)); }
     }
     this.loose = this.loose.filter(s => (s.flying ? this.fly(s, dt, dummies) : this.stay(s, dt)) || (s.mesh.removeFromParent(), false));
   }

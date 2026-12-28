@@ -13,8 +13,8 @@ export class Gorilla {
   // Turn()
   turn(angle) { const q = turnY(angle); this.average.applyQuaternion(q); for (const v of this.history) v.applyQuaternion(q); for (const h of this.hands) h.lost = true; }
 
-  // rig: where the tracking space is (moved). head: the head from there. targets: where the controllers are, from there too, or null. free: hands that go through things. size: 1 for a sheep. fast: is it
-  tick(dt, rig, head, targets, free, size, fast) {
+  // rig: where the tracking space is (moved). head: the head from there. targets: where the controllers are, from there too, or null. free: hands that go through things. pins: where a hand hangs on a spike, or null (not in the original). size: 1 for a sheep. fast: is it
+  tick(dt, rig, head, targets, free, size, fast, pins = []) {
     const W = this.world, R = HEAD * size, reach = minimumRaycastDistance * size, balls = [V(), V(0, -.29 * size, 0), V(0, -.58 * size, 0)], P = this.head ??= plus(rig, head), settle = () => rig.copy(P).sub(head);
     if (plus(rig, head).distanceTo(P) > 1.2 * size) settle();                               // the headset was put on or recentred: the view jumped, the body did not
     // the Rigidbody. First the player's own steps: being lifted out of the floor by those is no jump, so it is not in the velocity
@@ -24,8 +24,9 @@ export class Gorilla {
 
     // Update()
     const current = i => { const p = plus(targets[i], rig), arm = minus(p, P); return arm.length() < maxArmLength * size ? p : arm.setLength(maxArmLength * size).add(P); };
-    const was = this.hands.map(h => h.touching), colliding = [false, false], first = [V(), V()], solid = i => targets[i] && !free[i];
+    const was = this.hands.map(h => h.touching), colliding = [false, false], first = [V(), V()], pinned = i => targets[i] && pins[i], solid = i => targets[i] && !free[i] && !pins[i];
     this.hands.forEach((h, i) => {
+      if (pinned(i)) { h.pos.copy(pins[i]); h.lost = false; first[i].subVectors(pins[i], current(i)); this.velocity.set(0, 0, 0); colliding[i] = true; return; }
       if (!solid(i)) { h.lost = !targets[i]; was[i] = false; if (targets[i]) h.pos.copy(W.sweep(P, current(i), reach).pos); return; }
       if (h.lost) { h.pos.copy(W.sweep(P, current(i), reach).pos); h.lost = was[i] = false; }                            // tracking just came back: no shove, and never behind a wall
       const now = current(i), hit = this.iterative(h.pos, reach, minus(now, h.pos).addScaledVector(UP, -2 * 9.8 * dt * dt), defaultPrecision, true); if (!hit) return;
@@ -44,7 +45,7 @@ export class Gorilla {
     if ((colliding[0] || colliding[1]) && this.average.length() > velocityLimit) this.velocity.copy(this.average).multiplyScalar(jumpMultiplier).clampLength(0, maxJumpSpeed);
     // a hand that is stuck far away comes loose
     this.hands.forEach((h, i) => {
-      if (!colliding[i]) return; const now = current(i), arm = minus(now, P), n = arm.length();
+      if (!colliding[i] || pinned(i)) return; const now = current(i), arm = minus(now, P), n = arm.length();
       if (now.distanceTo(h.pos) > unStickDistance * size && !W.cast(P, reach * defaultPrecision, arm, n - reach)) { h.pos.copy(now); colliding[i] = false; }
     });
     this.hands.forEach((h, i) => { h.touching = colliding[i]; }); return colliding.map((c, i) => c && !was[i]);
