@@ -4,7 +4,7 @@ VR horror game in the browser. Open the page in the Quest browser and press **En
 
 **In VR:** swing your arms and push off the floor to move. The right stick turns. The Pen is upstairs. There, touch SELECT to be MAW or MARROW, spawn a dummy, squeeze to grab it with both hands and pull it apart.
 
-**Mouse:** WASD, Space, left and right click are your two hands, F throws, hold E to grow spears and press E to pull one out, P goes to The Pen, R back to the start, Esc pauses.
+**Mouse:** WASD, Space, left and right click are your two hands, scroll while holding a sheep to pick what the other hand grabs, F throws, hold E to grow spears and press E to pull one out, P goes to The Pen, R back to the start, Esc pauses.
 
 **Together:** press **Host a room** and give the four letters (or the link) to your friends, who type them in and press **Join**. Up to 8 players. The host has to stay: when the host leaves, the room closes. Touch a map on the board in The Fold to vote. One player becomes the monster they picked in the monster hall, the others have 4 minutes to survive. Alone, a vote gives you dummies to hunt.
 

@@ -63,7 +63,7 @@ export class Limp {
   }
   hook(hand, fist, i, spot) { this.unhook(hand); this.hooks.set(hand, world.physics.createImpulseJoint(RAPIER.JointData.spherical(V(), spot), fist, this.parts[i].body, true)); }
   // Held fast: this part is exactly where the hand puts it, and the rest keeps its stance around it
-  fix(hand, i) { this.unhook(hand); const p = this.parts[i]; p.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true); this.fixed = { hand, i, p: p.p.clone(), q: p.q.clone() }; }
+  fix(hand, i) { this.unhook(hand); const p = this.parts[i]; p.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true); this.fixed = { hand, i, held: 0, p: p.p.clone(), q: p.q.clone() }; }
   follow(p, q) { const f = this.fixed, b = this.parts[f.i].body; f.p.copy(p); f.q.copy(q); b.setNextKinematicTranslation(p); b.setNextKinematicRotation(q); }
   // Where every part is, going out from the held one, when they are turned like this
   chain(q) {
@@ -79,8 +79,9 @@ export class Limp {
       if (p.locked !== alive) { p.locked = alive; p.body.lockRotations(alive, true); }
       const v = V().copy(p.body.linvel()); if (this.holders && v.length() > 9) p.body.setLinvel(v.setLength(9), true);
     }
-    if (F) {
-      const stand = F.q.clone().multiply(rest.turn[F.i].clone().invert()), q = this.parts.map((p, i) => i === F.i ? F.q : p.q.clone().slerp(stand.clone().multiply(rest.turn[i]), 1 - Math.exp(-30 * dt))), at = this.chain(q);
+    if (F) {      // comes along softly at first, and is still in the hand a moment later
+      F.held += dt;
+      const stand = F.q.clone().multiply(rest.turn[F.i].clone().invert()), q = this.parts.map((p, i) => i === F.i ? F.q : p.q.clone().slerp(stand.clone().multiply(rest.turn[i]), 1 - Math.exp(-30 * (1 + (F.held * 8) ** 2) * dt))), at = this.chain(q);
       this.parts.forEach((p, i) => { if (!p.body || i === F.i || !at[i]) return; p.body.setRotation(q[i], true); p.body.setLinvel(at[i].sub(p.body.translation()).divideScalar(dt).clampLength(0, 12), true); }); return;      // by speed, so walls still stop it
     }
     if (alive) {
