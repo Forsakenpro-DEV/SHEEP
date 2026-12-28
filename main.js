@@ -8,16 +8,19 @@ import { Dummy, FLOAT, pen } from './dummy.js';
 import { TRUNK, all, setup } from './limp.js';
 import * as gore from './gore.js';
 import * as sfx from './sfx.js';
+import { clock, dome, sparks } from './sky.js';
 
+// One real metre is this many in the game. Without it the floor is a whole straight arm away and everything looks bigger than it is
+const REAL = 1.25;
 const $ = id => document.getElementById(id), MAW = 1.5, MOST = 6, START = V(0, .1, 7.4), PEN = V(9, 4.25, -16.3);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.xr.enabled = true; renderer.xr.setFoveation(1); document.body.prepend(renderer.domElement);
-const scene = new THREE.Scene(), rig = new THREE.Group(), camera = new THREE.PerspectiveCamera(78, 1, .05, 80); scene.background = new THREE.Color(.003, .004, .01); rig.add(camera); scene.add(rig, new THREE.HemisphereLight(0xffd9b8, 0x5a4438, 1.7)); const sun = new THREE.DirectionalLight(0xffc890, 1.5); sun.position.set(2, 5, 4); scene.add(sun);
+const scene = new THREE.Scene(), rig = new THREE.Group(), camera = new THREE.PerspectiveCamera(78, 1, .05, 80); rig.add(camera); scene.add(rig, new THREE.HemisphereLight(0xffd9b8, 0x5a4438, 1.7)); const sun = new THREE.DirectionalLight(0xffc890, 1.5); sun.position.set(2, 5, 4); scene.add(sun);
 const fit = () => { renderer.xr.isPresenting || renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); if ($('load')) $('load').style.transform = `scale(${Math.min(innerWidth / 1920, innerHeight / 1080)}) translate(-50%,-50%)`; }; addEventListener('resize', fit); fit();
 
 // ---- what is shared by VR and mouse
 const player = {
   monster: false, vr: false, eye: V(), look: V(0, 0, -1), yaw: 0, floor: V(),
-  get view() { return rig.position; }, get size() { return this.monster ? MAW : 1; }, get body() { return this.monster ? maw : sheep; },
+  get view() { return rig.position; }, get size() { return this.monster ? MAW : 1; }, get scale() { return this.size * REAL; }, get body() { return this.monster ? maw : sheep; },
   // Mostly level, so you can look up and down the sheep you hold to pick the next part
   reach(side) { const s = this.body.sides[side < 0 ? 0 : 1].upper.getWorldPosition(V()), to = V(side * .3, -.3, -1).applyEuler(new THREE.Euler(pitch * .3, this.yaw, 0, 'YXZ')).add(rig.position).sub(s); return to.clampLength(0, .68 * MAW).add(s); },
   front(far) { return V(0, 1.02, -far).applyQuaternion(turnY(this.yaw)).add(this.floor); },
@@ -41,8 +44,8 @@ function spawn(kind) {
 }
 let sheepModel;
 function setMonster(on) {
-  claws.letGo(); const from = player.size, floor = player.vr ? player.eye.y - .78 * from : 0; player.monster = on; sheep.root.visible = !on; maw.root.visible = on;
-  if (player.vr) { const k = player.size, local = player.eye.clone().sub(rig.position).divideScalar(from); rig.position.set(player.eye.x, floor + .78 * k + .03, player.eye.z).sub(local.multiplyScalar(k)); rig.scale.setScalar(k); gorilla.reset(); gorilla.head = V(player.eye.x, floor + .78 * k + .03, player.eye.z); }
+  claws.letGo(); const from = player.scale, floor = player.vr ? player.eye.y - .78 * player.size : 0; player.monster = on; sheep.root.visible = !on; maw.root.visible = on;
+  if (player.vr) { const k = player.size, local = player.eye.clone().sub(rig.position).divideScalar(from); rig.position.set(player.eye.x, floor + .78 * k + .03, player.eye.z).sub(local.multiplyScalar(player.scale)); rig.scale.setScalar(player.scale); gorilla.reset(); gorilla.head = V(player.eye.x, floor + .78 * k + .03, player.eye.z); }
 }
 
 // ---- text: under the crosshair on a screen, on a board in front of you in VR
@@ -70,7 +73,7 @@ function readHands(frame, space, session) {
   }
   return out;
 }
-const off = v => v.clone().multiplyScalar(player.size).applyQuaternion(turnY(rig.rotation.y));
+const off = v => v.clone().multiplyScalar(player.scale).applyQuaternion(turnY(rig.rotation.y));
 // Puts the player's head above this spot, looking that way
 function goTo(floor, yaw) {
   if (claws) claws.letGo(); if (!player.vr) { player.floor.copy(floor); player.yaw = yaw; pitch = 0; velocity.set(0, 0, 0); return; }
@@ -133,7 +136,7 @@ function worldStep(dt) {
 }
 let last = 0;
 renderer.setAnimationLoop((time, frame) => {
-  const dt = clamp((time - last) / 1000, 0, 1 / 25); last = time; if (!ready) return;
+  const dt = clamp((time - last) / 1000, 0, 1 / 25); last = time; clock.value = time / 1000 % 3600; if (!ready) return;
   const session = renderer.xr.getSession();
   if (session && frame && dt > 0) {
     const space = renderer.xr.getReferenceSpace(), viewer = frame.getViewerPose(space);
@@ -142,7 +145,7 @@ renderer.setAnimationLoop((time, frame) => {
   renderer.render(scene, camera);
 });
 
-function enter(head, yaw = 0) { headYaw = yaw; const l = renderer.xr.getBaseLayer(); gore.lens((l?.framebufferHeight || l?.textureHeight || innerHeight) / renderer.domElement.height); claws.letGo(); player.vr = true; headLocal.copy(head); rig.scale.setScalar(player.size); goTo(player.monster ? PEN : START, 0); $('menu').classList.remove('on'); say('Swing your arms and push off the floor to move. The Pen is upstairs.', 10); }
+function enter(head, yaw = 0) { headYaw = yaw; const l = renderer.xr.getBaseLayer(); gore.lens((l?.framebufferHeight || l?.textureHeight || innerHeight) / renderer.domElement.height); claws.letGo(); player.vr = true; headLocal.copy(head); rig.scale.setScalar(player.scale); goTo(player.monster ? PEN : START, 0); $('menu').classList.remove('on'); say('Swing your arms and push off the floor to move. The Pen is upstairs.', 10); }
 renderer.xr.addEventListener('sessionend', () => { claws.letGo(); player.vr = false; gore.lens(1); for (const b of [sheep, maw]) for (const a of b.sides) { a.hold = a.turn = null; a.now = false; } for (const h of claws.hands) h.palm = null; player.floor.copy(START); player.yaw = 0; velocity.set(0, 0, 0); board.visible = false; fit(); mouseStep(1 / 60); $('menu').classList.add('on'); });
 async function startVR() {
   sfx.wake(); $('vr').disabled = true;
@@ -155,7 +158,7 @@ async function load() {
   const get = async f => { const r = await fetch(f); if (!r.ok) throw new Error('missing ' + f); return r; };
   const [w, d, map, holo, sheepRoot, mawRoot] = await Promise.all([step(get('./models/fold.col').then(r => r.arrayBuffer()).then(World.make)), step(get('./models/fold.json').then(r => r.json())), step(model('fold')), step(model('holo')), step(model('sheep')), step(model('maw')), step(sfx.load())]);
   world = w; data = d; data.boxes = {}; for (const n in d.buttons) data.boxes[n] = new THREE.Box3(V(...d.buttons[n][0]), V(...d.buttons[n][1])); sheepModel = sheepRoot; setup(world, scene, sheepModel); await step(gore.load(world, scene));
-  scene.add(map, holo); holograms = holo.children.filter(o => o.name.endsWith('Maw_Hologram')); const { clone } = await import('./lib/SkeletonUtils.js'), { dress } = await import('./limp.js');
+  scene.add(map, holo, dome(), sparks()); holograms = holo.children.filter(o => o.name.endsWith('Maw_Hologram')); const { clone } = await import('./lib/SkeletonUtils.js'), { dress } = await import('./limp.js');
   const mine = clone(sheepModel); dress(mine, () => true); sheep = new Arms(mine); maw = new Arms(mawRoot, .5, .28); mawRoot.scale.setScalar(MAW); scene.add(mine, mawRoot); gorilla = new Gorilla(world); claws = new Claws(world, player); setMonster(false); player.floor.copy(START); await step();
   mouseStep(1 / 60); renderer.compile(scene, camera); await step(); ready = true; $('black').remove(); $('menu').classList.add('on');
   const vr = await navigator.xr?.isSessionSupported('immersive-vr').catch(() => false); $('vr').disabled = !vr; $('vr').textContent = vr ? 'Enter VR' : isSecureContext ? 'No VR headset found' : 'VR needs an https link'; $('vr').onclick = startVR; $('pc').onclick = lock;

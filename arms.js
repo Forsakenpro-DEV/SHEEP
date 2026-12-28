@@ -14,7 +14,7 @@ export class Arms {
   }
   find(s, side) {
     const b = this.bones, a = { side, upper: b['UpperArm' + s], fore: b['Forearm' + s], hand: b['Hand' + s], swing: 0, grip: 0, curl: 1, last: V(), hold: null, turn: null };
-    a.rest = this.root.worldToLocal(at(a.hand)); a.keep = [a.upper, a.fore, a.hand].map(x => x.quaternion.clone());
+    a.rest = this.root.worldToLocal(at(a.hand)); a.long = [a.fore.position.clone(), a.hand.position.clone()]; a.keep = [a.upper, a.fore, a.hand].map(x => x.quaternion.clone());
     a.fingers = Object.values(b).filter(x => /^(Index|Middle|Thumb)/.test(x.name) && x.name.endsWith(s)); a.open = a.fingers.map(x => x.quaternion.clone());
     const tip = b['Index03' + s], thumb = b['Thumb01' + s], near = c => { a.curl = c; this.curl(a, 1); a.hand.updateMatrixWorld(true); const d = at(tip).distanceTo(at(thumb)); this.curl(a, 0); return d; }; a.curl = near(1) < near(-1) ? 1 : -1;   // whichever way brings the fingertip to the thumb
     a.hand.updateMatrixWorld(true); const wrist = at(a.hand), fingers = at(b['Middle01' + s]).add(at(b['Index01' + s])).multiplyScalar(.5).sub(wrist), out = at(thumb).sub(wrist);
@@ -35,6 +35,8 @@ export class Arms {
     }
   }
   solve(a, target) {
+    const full = k => { a.fore.position.copy(a.long[0]).multiplyScalar(k); a.hand.position.copy(a.long[1]).multiplyScalar(k); a.upper.updateMatrixWorld(true); }; full(1);
+    if (a.now) { const s = at(a.upper), e = at(a.fore), most = (s.distanceTo(e) + e.distanceTo(at(a.hand))) * .985; full(clamp(s.distanceTo(target) / most, 1, 1.7)); }      // the arm gets as long as it must: the hand is always where the real one is
     const s = at(a.upper), e = at(a.fore), h = at(a.hand), n = s.distanceTo(e), m = e.distanceTo(h), to = target.clone().sub(s), d = clamp(to.length(), Math.abs(n - m) + .01, n + m - .002), dir = to.normalize();
     const bend = V(a.side * .8, .35, -.45).applyQuaternion(facing(this.root)); bend.addScaledVector(dir, -bend.dot(dir)).normalize(); const c = clamp((n * n + d * d - m * m) / (2 * n * d), -1, 1);
     const elbow = s.clone().addScaledVector(dir, n * c).addScaledVector(bend, n * Math.sqrt(1 - c * c));

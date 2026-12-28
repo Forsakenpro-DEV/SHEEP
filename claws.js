@@ -37,7 +37,8 @@ export class Claws {
   hook(h) { h.fist.setTranslation(h.at, true); h.fist.setNextKinematicTranslation(h.at); h.limp.hook(h, h.fist, h.part, h.spot); }
   release(h) {
     const both = this.double, l = h.limp, o = this.other(h); l.unhook(h); h.limp = null; l.holders--; this.hush();
-    if (both) { l.wake(); o.at.copy(l.point(o.part)); o.spot.copy(l.parts[o.part].center); this.hook(o); } else if (l.speed > 2.5) sfx.play('Throw', h.at, .6);
+    if (both) { l.wake(); o.at.copy(l.point(o.part)); o.spot.copy(l.parts[o.part].center); this.hook(o); return; } if (!l.holders) l.fling(V().copy(h.fist.linvel()).clampLength(0, 9));      // leaves with the speed of the hand, not with whatever its limbs were doing
+    if (l.speed > 2.5) sfx.play('Throw', h.at, .6);
   }
   letGo() { for (const h of this.hands) { if (h.limp) this.release(h); h.spent = true; } }
   toss(v) { const held = new Set(this.hands.map(h => h.limp).filter(Boolean)); if (!held.size) return; this.letGo(); for (const l of held) l.fling(v); sfx.play('Throw', this.player.eye); }   // a mouse cannot swing

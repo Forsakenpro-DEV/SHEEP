@@ -67,36 +67,44 @@ export class World {
 // Arm movement after SealedMine's GorillaLocomotion: a hand stops at surfaces, and what is left of its movement pushes the body the other way.
 // The body is one thing that moves (its head), for every reason it can move: the player's own steps, pushing hands, and falling.
 export class Gorilla {
-  constructor(world) { this.world = world; this.velocity = V(); this.hands = [0, 1].map(() => ({ pos: V(), touching: false, lost: true })); this.history = []; this.head = null; }
+  constructor(world) { this.world = world; this.velocity = V(); this.hands = [0, 1].map(() => ({ pos: V(), touching: false, lost: true, deep: 0 })); this.history = []; this.head = null; }
   reset() { this.velocity.set(0, 0, 0); this.history.length = 0; this.head = null; this.was = false; for (const h of this.hands) { h.lost = true; h.touching = false; } }
   body(size) { return [V(), V(0, -.29 * size, 0), V(0, -.58 * size, 0)]; }
   // rig: where the tracking space is (moved). head: the head from there. targets: where the controllers are, from there too, or null. free: hands that go through things. size: 1 for a sheep.
   tick(dt, rig, head, targets, free, size) {
-    const R = .2 * size, HAND = .07 * size, balls = this.body(size), want = V().addVectors(rig, head), W = this.world; if (!this.head || want.distanceTo(this.head) > 1.2 * size) { if (this.head) rig.add(V().subVectors(this.head, want)); else this.head = want.clone(); }   // the headset was put on or recentred: the view jumped, the body did not
+    const R = .2 * size, HAND = .045 * size, balls = this.body(size), want = V().addVectors(rig, head), W = this.world; if (!this.head || want.distanceTo(this.head) > 1.2 * size) { if (this.head) rig.add(V().subVectors(this.head, want)); else this.head = want.clone(); }   // the headset was put on or recentred: the view jumped, the body did not
     const start = this.head.clone(), P = this.head, settle = () => rig.copy(P).sub(head);
     W.move(P, balls, R, V().addVectors(rig, head).sub(P), V()); settle();
     const floor = W.ray(P, V(0, -1, 0), .58 * size); if (floor) W.move(P, [V()], R, V(0, .58 * size + R - floor.distance, 0), V()); settle();      // a floor cuts through the body: stand up on it
     const push = V(), touch = [false, false]; let pushes = 0;
+    // A planted hand moves the body by what it could not move itself. Leaning into a wall only holds on (or you could never climb it): a quick shove still pushes off
+    const plant = (h, i, t) => {
+      const p = V().subVectors(h.pos, t), c = W.closest(h.pos, HAND * 3), n = c.point && V().subVectors(h.pos, c.point).normalize();
+      if (n && n.y < .5) { const out = Math.max(0, p.dot(n)), more = out - h.deep, shove = more > 1.8 * size * dt ? more : 0; p.addScaledVector(n, shove - out); h.deep = out - shove; } else h.deep = 0;
+      push.add(p); pushes++; touch[i] = true;
+    };
+    const carry = (h, moved) => h.pos.copy(W.sweep(h.pos, V().addVectors(h.pos, moved), HAND).pos);      // a hand that goes along with the body still stops at walls
     targets.forEach((target, i) => {
       const h = this.hands[i]; if (!target) { h.lost = true; return; } const t = target.clone().add(rig), arm = V().subVectors(t, P); if (arm.length() > 1.5 * size) t.copy(P).addScaledVector(arm.normalize(), 1.5 * size);
-      if (h.lost || free[i]) { h.pos.copy(t); h.lost = false; return; }                          // just came back or holds something: no shove
-      if (h.pos.distanceTo(t) > .35 * size && !W.overlaps(t, HAND) && !W.blocked(P, t)) { h.pos.copy(t); return; }   // caught behind something while the real hand is in the clear: let it go
-      if (h.touching && W.overlaps(t, HAND)) { push.add(V().subVectors(h.pos, t)); pushes++; touch[i] = true; return; }   // a planted hand sticks
+      if (!h.touching) h.deep = 0;
+      if (h.lost || free[i]) { h.pos.copy(W.sweep(P, t, HAND).pos); h.lost = false; return; }      // just came back or holds something: no shove, and never behind a wall
+      if ((h.pos.distanceTo(t) > .35 * size || !h.touching && W.blocked(P, h.pos)) && !W.overlaps(t, HAND) && !W.blocked(P, t)) { h.pos.copy(t); return; }   // caught behind something while the real hand is in the clear: let it go
+      if (h.touching && W.overlaps(t, HAND)) { plant(h, i, t); return; }   // a planted hand sticks
       const s = W.sweep(h.pos, t, HAND);
-      if (s.hit && !h.touching) {                          // brushing past a wall slides along it, only pressing into it grips. A floor grips sooner
+      if (s.hit && !h.touching) {                          // only just brushing something slides along it, anything more grips
         const c = W.closest(s.pos, HAND * 2), n = c.point && V().subVectors(s.pos, c.point).normalize(), deep = n ? V().subVectors(s.pos, t).dot(n) : 1;
-        if (deep < (n?.y > .5 ? .012 : .1) * size) { const along = t.addScaledVector(n, deep), slid = W.sweep(s.pos, along, HAND); h.pos.copy(slid.pos); return; }
+        if (deep < .012 * size) { const along = t.addScaledVector(n, deep), slid = W.sweep(s.pos, along, HAND); h.pos.copy(slid.pos); return; }
       }
-      h.pos.copy(s.pos); if (s.hit) { push.add(V().subVectors(s.pos, t)); pushes++; touch[i] = true; }
+      h.pos.copy(s.pos); if (s.hit) plant(h, i, t);
     });
     const landed = touch.map((t, i) => t && !this.hands[i].touching); this.hands.forEach((h, i) => { h.touching = touch[i]; }); const touching = touch[0] || touch[1];
-    if (pushes) { const before = P.clone(); W.move(P, balls, R, push.divideScalar(pushes).clampLength(0, 14 * dt * size), V()); this.velocity.set(0, 0, 0); const moved = V().subVectors(P, before); this.hands.forEach((h, i) => { if (!touch[i]) h.pos.add(moved); }); }
+    if (pushes) { const before = P.clone(); W.move(P, balls, R, push.divideScalar(pushes).clampLength(0, 14 * dt * size), V()); this.velocity.set(0, 0, 0); const moved = V().subVectors(P, before); this.hands.forEach((h, i) => { if (!touch[i]) carry(h, moved); }); }
     else {
-      this.velocity.y = Math.max(-14, this.velocity.y - 9.81 * dt); const before = P.clone(), up = W.move(P, balls, R, this.velocity.clone().multiplyScalar(dt), this.velocity); if (up > .6) { const f = Math.exp(-6 * dt); this.velocity.x *= f; this.velocity.z *= f; }
-      const moved = V().subVectors(P, before); for (const h of this.hands) if (!W.blocked(h.pos, V().addVectors(h.pos, moved))) h.pos.add(moved);
+      this.velocity.y = Math.max(-14, this.velocity.y - 9.81 * dt); const before = P.clone(), up = W.move(P, balls, R, this.velocity.clone().multiplyScalar(dt), this.velocity); if (up > .6) { const f = Math.exp(-2.5 * dt); this.velocity.x *= f; this.velocity.z *= f; }
+      const moved = V().subVectors(P, before); for (const h of this.hands) carry(h, moved);
     }
     settle(); const v = V().subVectors(P, start).divideScalar(dt); if (touching) { this.history.push(v); if (this.history.length > 6) this.history.shift(); }
-    if (this.was && !touching && this.history.length) { const avg = this.history.reduce((a, b) => a.add(b), V()).divideScalar(this.history.length); if (avg.length() > .6) this.velocity.copy(avg).multiplyScalar(1.25).clampLength(0, 7.5 * Math.sqrt(size)); this.history.length = 0; }
+    if (this.was && !touching && this.history.length) { const avg = this.history.reduce((a, b) => a.add(b), V()).divideScalar(this.history.length); if (avg.length() > .6) this.velocity.copy(avg).multiplyScalar(1.25).clampLength(0, 8.5 * Math.sqrt(size)); this.history.length = 0; }
     this.was = touching; return landed;
   }
 }

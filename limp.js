@@ -7,7 +7,7 @@ import * as sfx from './sfx.js';
 import * as gore from './gore.js';
 
 export const TRUNK = 0, HEAD = 1, ARML = 3, ARMR = 5, PARTS = [TRUNK, HEAD, ARML, ARMR], isArm = i => i === ARML || i === ARMR;   // an arm is taken by its forearm; 2 and 4 are the upper arms
-const names = ['Spine', 'Head', 'UpperArmL', 'ForearmL', 'UpperArmR', 'ForearmR'], joined = [-1, 0, 0, 2, 0, 4], mass = [6, 2.5, 1.2, 1, 1.2, 1], bend = [0, .7, 1.5, 1.2, 1.5, 1.2];
+const names = ['Spine', 'Head', 'UpperArmL', 'ForearmL', 'UpperArmR', 'ForearmR'], joined = [-1, 0, 0, 2, 0, 4], mass = [6, 2.5, 1.2, 1, 1.2, 1];
 const skins = { Gore_Head: 1, Gore_Half_L: 2, Gore_Forearm_L: 3, Gore_Half_R: 4, Gore_Forearm_R: 5 }, WIDEST = .3;
 export const all = new Set(), thick = i => i === TRUNK ? .19 : i === HEAD ? .17 : .03;
 let world, scene; export const rest = { at: [], turn: [], wrist: [] };   // the sheep's own standing pose, from its root
@@ -52,7 +52,7 @@ export class Limp {
     for (const i of [0, 1, 2, 4, 3, 5]) {
       const p = this.parts[i], up = this.parts[joined[i]]; if (!p.on) continue; p.bone.scale.setScalar(1);
       const anchor = i && rest.at[i].clone().sub(rest.at[joined[i]]).applyQuaternion(rest.turn[joined[i]].clone().invert()); this.anchors[i] = anchor; if (up?.on) p.p.copy(anchor).applyQuaternion(up.q).add(up.p);
-      p.locked = false; p.body = world.physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.p.x, p.p.y, p.p.z).setRotation(p.q).setLinvel(velocity.x, velocity.y, velocity.z).setLinearDamping(.05).setAngularDamping(1.6));
+      p.locked = false; p.body = world.physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.p.x, p.p.y, p.p.z).setRotation(p.q).setLinvel(velocity.x, velocity.y, velocity.z).setLinearDamping(.05).setAngularDamping(4).setAdditionalMassProperties(.01, V(), V(.05, .05, .05), Q()));
       for (const s of p.shapes) {
         const d = s.to.clone().sub(s.from), n = d.length(), m = s.from.clone().add(s.to).multiplyScalar(.5);
         world.physics.createCollider(RAPIER.ColliderDesc.capsule(n / 2, s.r).setTranslation(m.x, m.y, m.z).setRotation(Q().setFromUnitVectors(UP, d.normalize())).setMass(mass[i] / p.shapes.length).setFriction(.8).setCollisionGroups(PIECE), p.body);
@@ -65,24 +65,30 @@ export class Limp {
   unhook(hand) { const j = this.hooks.get(hand); if (j) { world.physics.removeImpulseJoint(j, true); this.hooks.delete(hand); } }
   fling(v) { for (const p of this.parts) p.body?.setLinvel(v, true); }
 
-  // Keeps its posture: every joint turns back to how the sheep stands, and a living one also stays upright. Only the arm it hangs by is free. Loose pieces are a little softer.
+  // Stiff. A living sheep is turned by hand, joint by joint: upright, its limbs back in its own stance and a moment behind, so nothing can whip or fold them. Loose pieces are real bodies that spring back hard.
   before_step() {
-    const alive = !!this.owner, hung = new Set([...this.hooks.keys()].map(h => h.part)), turnBack = (body, off, base, speed, hold, limit) => {
-      if (off.w < 0) off.set(-off.x, -off.y, -off.z, -off.w); const angle = 2 * Math.acos(clamp(off.w, -1, 1)), w = V().copy(body.angvel()), want = base.clone(); if (angle > 1e-3) want.addScaledVector(V(off.x, off.y, off.z).normalize(), -Math.min(12, angle * speed));
-      if (angle > limit) hold = Math.max(hold, .5); body.setAngvel(w.lerp(want, hold), true);
-    };
-    const t = this.parts[TRUNK]; if (t.body && t.locked !== alive) { t.locked = alive; t.body.lockRotations(alive, true); }
-    if (alive && t.body) {                                   // its body is turned by hand: upright, leaning a little into the way it is swung
-      const r = this.rootPose().r, ahead = V(0, 0, 1).applyQuaternion(r).setY(0), v = V().copy(t.body.linvel()).setY(0).multiplyScalar(-.1).clampLength(0, .3), n = v.length(), want = turnY(ahead.length() > .1 ? Math.atan2(ahead.x, ahead.z) : 0);
-      if (n > .01) want.premultiply(Q().setFromAxisAngle(V(v.z, 0, -v.x).divideScalar(n), n)); t.body.setRotation(t.q.clone().slerp(want.multiply(rest.turn[TRUNK]), 1 - Math.exp(-10 * world.physics.timestep)), true);
+    const alive = !!this.owner, dt = world.physics.timestep; this.top = .02 + Math.max(0, ...this.parts.map(p => p.body ? V().copy(p.body.linvel()).add(V(0, -9.81 * dt, 0)).length() : 0));
+    for (const p of this.parts) if (p.body) {
+      if (p.locked !== alive) { p.locked = alive; p.body.lockRotations(alive, true); }
+      const v = V().copy(p.body.linvel()); if (this.holders && v.length() > 9) p.body.setLinvel(v.setLength(9), true);
+    }
+    if (alive) {
+      const ahead = V(0, 0, 1).applyQuaternion(this.rootPose().r).setY(0), v = V().copy(this.parts[TRUNK].body?.linvel() || V()).setY(0).multiplyScalar(-.05).clampLength(0, .15), n = v.length(), stand = turnY(ahead.length() > .1 ? Math.atan2(ahead.x, ahead.z) : 0);
+      if (n > .01) stand.premultiply(Q().setFromAxisAngle(V(v.z, 0, -v.x).divideScalar(n), n)); this.parts.forEach((p, i) => { if (p.body) p.body.setRotation(p.q.clone().slerp(stand.clone().multiply(rest.turn[i]), 1 - Math.exp((i ? -16 : -10) * dt)), true); }); return;
     }
     this.parts.forEach((p, i) => {
-      const up = this.parts[joined[i]]; if (!p.body || !up?.body) return; const free = hung.has(i) && isArm(i) || hung.has(i + 1) && isArm(i + 1);
-      const straight = up.q.clone().multiply(rest.turn[joined[i]].clone().invert()).multiply(rest.turn[i]); turnBack(p.body, p.q.clone().multiply(straight.invert()), V().copy(up.body.angvel()), 14, free ? 0 : alive ? .5 : .2, bend[i]);
+      if (!p.body) return; const up = this.parts[joined[i]], w = V().copy(p.body.angvel());
+      if (up?.body) {
+        const off = p.q.clone().multiply(up.q.clone().multiply(rest.turn[joined[i]].clone().invert()).multiply(rest.turn[i]).invert()); if (off.w < 0) off.set(-off.x, -off.y, -off.z, -off.w); const angle = 2 * Math.acos(clamp(off.w, -1, 1)), want = V().copy(up.body.angvel());
+        if (angle > 1e-3) want.addScaledVector(V(off.x, off.y, off.z).normalize(), -Math.min(20, angle * 20)); w.lerp(want, .85);
+      }
+      p.body.setAngvel(w.clampLength(0, 12), true);
     });
   }
   after_step(dt) {
-    const main = this.parts.find(p => p.body); if (!main) return; for (const p of this.parts) if (p.body) { if (!this.holders) world.stop(p.body, p.p); p.p.copy(p.body.translation()); p.q.copy(p.body.rotation()); } this.show();
+    const main = this.parts.find(p => p.body); if (!main) return;
+    if (!this.holders) for (const p of this.parts) if (p.body) { const v = V().copy(p.body.linvel()); if (v.length() > this.top) p.body.setLinvel(v.setLength(this.top), true); }      // let go inside a floor it would be shot out: nothing limp speeds up by itself
+    for (const p of this.parts) if (p.body) { if (!this.holders) world.stop(p.body, p.p); p.p.copy(p.body.translation()); p.q.copy(p.body.rotation()); } this.show();
     const v = V().copy(main.body.linvel()), hard = this.before.length() - v.length(); this.quiet -= dt;       // lands: louder the harder it hits
     if (hard > 1 && this.quiet < 0 && !this.holders) { this.quiet = .15; const h = clamp((hard - 1) / 7, 0, 1); sfx.play('Flop', main.p, (.2 + .8 * h) * (this.has(TRUNK) ? 1 : .75), 1.08 - .14 * h); if (this.bloody && hard > 2) gore.stain(main.p, this.before, .6, .25 + .45 * h); }
     this.before.copy(v); this.lying = v.lengthSq() > .3 || this.holders ? 0 : this.lying + dt; if (this.bloody && this.lying > .35) { this.bloody = false; gore.puddle(this.point(this.parts.indexOf(main)), this.has(TRUNK) ? 1.3 : .7); }
