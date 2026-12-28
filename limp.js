@@ -8,7 +8,7 @@ import * as gore from './gore.js';
 
 export const TRUNK = 0, HEAD = 1, ARML = 3, ARMR = 5, PARTS = [TRUNK, HEAD, ARML, ARMR], isArm = i => i === ARML || i === ARMR;   // an arm is taken by its forearm; 2 and 4 are the upper arms
 const names = ['Spine', 'Head', 'UpperArmL', 'ForearmL', 'UpperArmR', 'ForearmR'], joined = [-1, 0, 0, 2, 0, 4], mass = [6, 2.5, 1.2, 1, 1.2, 1];
-const skins = { Gore_Head: 1, Gore_Half_L: 2, Gore_Forearm_L: 3, Gore_Half_R: 4, Gore_Forearm_R: 5 }, WIDEST = .3;
+const skins = { Gore_Head: 1, Gore_Half_L: 2, Gore_Forearm_L: 3, Gore_Half_R: 4, Gore_Forearm_R: 5 }, WIDEST = .3, BEND = [0, .9, 1.5, 1.4, 1.5, 1.4];      // how far each joint swings freely when limp, in radians
 export const all = new Set(), thick = i => i === TRUNK ? .19 : i === HEAD ? .17 : .03;
 let world, scene; export const rest = { at: [], turn: [], wrist: [] };   // the sheep's own standing pose, from its root
 
@@ -52,31 +52,31 @@ export class Limp {
     for (const i of [0, 1, 2, 4, 3, 5]) {
       const p = this.parts[i], up = this.parts[joined[i]]; if (!p.on) continue; p.bone.scale.setScalar(1);
       const anchor = i && rest.at[i].clone().sub(rest.at[joined[i]]).applyQuaternion(rest.turn[joined[i]].clone().invert()); this.anchors[i] = anchor; if (up?.on) p.p.copy(anchor).applyQuaternion(up.q).add(up.p);
-      p.locked = false; p.body = world.physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.p.x, p.p.y, p.p.z).setRotation(p.q).setLinvel(velocity.x, velocity.y, velocity.z).setLinearDamping(.05).setAngularDamping(4).setAdditionalMassProperties(.01, V(), V(.05, .05, .05), Q()));
+      p.locked = false; p.body = world.physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.p.x, p.p.y, p.p.z).setRotation(p.q).setLinvel(velocity.x, velocity.y, velocity.z).setLinearDamping(.05).setAngularDamping(1).setAdditionalMassProperties(.01, V(), V(.05, .05, .05), Q()));
       for (const s of p.shapes) {
         const d = s.to.clone().sub(s.from), n = d.length(), m = s.from.clone().add(s.to).multiplyScalar(.5);
         world.physics.createCollider(RAPIER.ColliderDesc.capsule(n / 2, s.r).setTranslation(m.x, m.y, m.z).setRotation(Q().setFromUnitVectors(UP, d.normalize())).setMass(mass[i] / p.shapes.length).setFriction(.8).setCollisionGroups(PIECE), p.body);
       }
       if (up?.on) world.physics.createImpulseJoint(RAPIER.JointData.spherical(anchor, V()), up.body, p.body, true);
     }
-    this.before = velocity.clone(); this.show();
+    this.before = velocity.clone(); this.topple = this.has(TRUNK); this.show();
   }
   hook(hand, fist, i, spot) { this.unhook(hand); this.hooks.set(hand, world.physics.createImpulseJoint(RAPIER.JointData.spherical(V(), spot), fist, this.parts[i].body, true)); }
   // Held fast: this part is exactly where the hand puts it, and the rest keeps its stance around it
   fix(hand, i) { this.unhook(hand); const p = this.parts[i]; p.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true); this.fixed = { hand, i, held: 0, p: p.p.clone(), q: p.q.clone() }; }
   follow(p, q) { const f = this.fixed, b = this.parts[f.i].body; f.p.copy(p); f.q.copy(q); b.setNextKinematicTranslation(p); b.setNextKinematicRotation(q); }
-  // Where every part is, going out from the held one, when they are turned like this
+  // Where every part is, going out from the held one (or the trunk), when they are turned like this
   chain(q) {
-    const F = this.fixed, at = []; at[F.i] = F.p.clone(); for (let n = 0; n < 3; n++) for (let i = 1; i < 6; i++) { const u = joined[i]; if (!this.has(i) || !this.has(u) || !at[i] === !at[u]) continue; const arm = this.anchors[i].clone().applyQuaternion(q[u]); if (at[u]) at[i] = arm.add(at[u]); else at[u] = at[i].clone().sub(arm); } return at;
+    const F = this.fixed || { i: TRUNK, p: this.parts[TRUNK].p }, at = []; at[F.i] = F.p.clone(); for (let n = 0; n < 3; n++) for (let i = 1; i < 6; i++) { const u = joined[i]; if (!this.has(i) || !this.has(u) || !at[i] === !at[u]) continue; const arm = this.anchors[i].clone().applyQuaternion(q[u]); if (at[u]) at[i] = arm.add(at[u]); else at[u] = at[i].clone().sub(arm); } return at;
   }
   unhook(hand) { if (this.fixed?.hand === hand) { this.parts[this.fixed.i].body?.setBodyType(RAPIER.RigidBodyType.Dynamic, true); this.fixed = null; } const j = this.hooks.get(hand); if (j) { world.physics.removeImpulseJoint(j, true); this.hooks.delete(hand); } }
   fling(v) { for (const p of this.parts) p.body?.setLinvel(v, true); }
 
-  // Stiff. A living sheep is turned by hand, joint by joint: upright, its limbs back in its own stance and a moment behind, so nothing can whip or fold them. Loose pieces are real bodies that spring back hard.
+  // In a hand, or about to stand up: turned joint by joint into its own stance, so nothing can whip or fold. Otherwise a real ragdoll: joints swing freely up to BEND and do not twist.
   before_step() {
-    const F = this.fixed, alive = !!this.owner || !!F, dt = world.physics.timestep; this.top = .02 + Math.max(0, ...this.parts.map(p => p.body ? V().copy(p.body.linvel()).add(V(0, -9.81 * dt, 0)).length() : 0));
+    const F = this.fixed, alive = !!this.rising || !!F, dt = world.physics.timestep; this.top = .02 + Math.max(0, ...this.parts.map(p => p.body ? V().copy(p.body.linvel()).add(V(0, -9.81 * dt, 0)).length() : 0));
     for (const p of this.parts) if (p.body) {
-      if (p.locked !== alive) { p.locked = alive; p.body.lockRotations(alive, true); }
+      if (p.locked !== alive) { if (!alive && p === this.parts[TRUNK]) this.topple = true; p.locked = alive; p.body.lockRotations(alive, true); }
       const v = V().copy(p.body.linvel()); if (this.holders && v.length() > 9) p.body.setLinvel(v.setLength(9), true);
     }
     if (F) {      // comes along softly at first, and is still in the hand a moment later
@@ -86,14 +86,17 @@ export class Limp {
     }
     if (alive) {
       const ahead = V(0, 0, 1).applyQuaternion(this.rootPose().r).setY(0), v = V().copy(this.parts[TRUNK].body?.linvel() || V()).setY(0).multiplyScalar(-.05).clampLength(0, .15), n = v.length(), stand = turnY(ahead.length() > .1 ? Math.atan2(ahead.x, ahead.z) : 0);
-      if (n > .01) stand.premultiply(Q().setFromAxisAngle(V(v.z, 0, -v.x).divideScalar(n), n)); this.parts.forEach((p, i) => { if (p.body) p.body.setRotation(p.q.clone().slerp(stand.clone().multiply(rest.turn[i]), 1 - Math.exp((i ? -16 : -10) * dt)), true); }); return;
+      if (n > .01) stand.premultiply(Q().setFromAxisAngle(V(v.z, 0, -v.x).divideScalar(n), n)); const q = this.parts.map((p, i) => p.q.clone().slerp(stand.clone().multiply(rest.turn[i]), 1 - Math.exp(-30 * this.rising * dt))), at = this.chain(q); this.parts.forEach((p, i) => { if (!p.body) return; p.body.setRotation(q[i], true); if (i && at[i]) p.body.setLinvel(at[i].sub(p.body.translation()).divideScalar(dt).clampLength(0, 12), true); }); return;
     }
+    if (this.topple && this.parts[TRUNK].body) { this.topple = false; const b = this.parts[TRUNK].body, v = V().copy(b.linvel()).setY(0), way = v.length() > .3 ? v : V(0, 0, -1).applyQuaternion(this.rootPose().r).setY(0); b.setAngvel(V(way.z, 0, -way.x).setLength(clamp(v.length(), 2.5, 5)), true); }      // it goes over the way it was moving, never balances
     this.parts.forEach((p, i) => {
       if (!p.body) return; const up = this.parts[joined[i]], w = V().copy(p.body.angvel());
       if (up?.body) {
-        const off = p.q.clone().multiply(up.q.clone().multiply(rest.turn[joined[i]].clone().invert()).multiply(rest.turn[i]).invert()); if (off.w < 0) off.set(-off.x, -off.y, -off.z, -off.w); const angle = 2 * Math.acos(clamp(off.w, -1, 1)), want = V().copy(up.body.angvel());
-        if (angle > 1e-3) want.addScaledVector(V(off.x, off.y, off.z).normalize(), -Math.min(20, angle * 20)); w.lerp(want, .85);
+        const off = p.q.clone().multiply(up.q.clone().multiply(rest.turn[joined[i]].clone().invert()).multiply(rest.turn[i]).invert()); if (off.w < 0) off.set(-off.x, -off.y, -off.z, -off.w); const axis = V(off.x, off.y, off.z), along = UP.clone().applyQuaternion(p.q), twist = 2 * Math.atan2(axis.dot(along), off.w), over = 2 * Math.acos(clamp(off.w, -1, 1)) - BEND[i], with_ = V().copy(up.body.angvel());
+        w.lerp(with_, 1 - Math.exp(-2 * dt)); w.addScaledVector(along, -(w.clone().sub(with_).dot(along) + clamp(twist * 12, -8, 8)) * .5); if (over > 0) { axis.normalize(); const out = w.clone().sub(with_).dot(axis), back = -Math.min(8, over * 12); if (out > back) w.addScaledVector(axis, (back - out) * .85); }
       }
+      const v = V().copy(p.body.linvel()), fast = v.length(); if (i && fast > 1) w.add(this.point(i).sub(p.p).normalize().cross(v.clampLength(0, 8)).multiplyScalar(-6 * dt));      // limbs trail behind in the air
+      if (fast < .6) w.multiplyScalar(Math.exp(-8 * dt));      // and nothing rolls on for ever
       p.body.setAngvel(w.clampLength(0, 12), true);
     });
   }
@@ -101,7 +104,7 @@ export class Limp {
     const main = this.parts.find(p => p.body); if (!main) return;
     if (!this.holders) for (const p of this.parts) if (p.body) { const v = V().copy(p.body.linvel()); if (v.length() > this.top) p.body.setLinvel(v.setLength(this.top), true); }      // let go inside a floor it would be shot out: nothing limp speeds up by itself
     for (const p of this.parts) if (p.body) { if (!this.holders) world.stop(p.body, p.p); p.p.copy(p.body.translation()); p.q.copy(p.body.rotation()); }
-    if (this.fixed) this.chain(this.parts.map(p => p.q)).forEach((at, i) => this.parts[i].p.copy(at)); this.show();      // drawn in one piece, also while a wall holds some of it back
+    if (this.fixed || this.rising) this.chain(this.parts.map(p => p.q)).forEach((at, i) => at && this.parts[i].p.copy(at)); this.show();      // drawn in one piece, also while a wall holds some of it back
     const v = V().copy(main.body.linvel()), hard = this.before.length() - v.length(); this.quiet -= dt;       // lands: louder the harder it hits
     if (hard > 1 && this.quiet < 0 && !this.holders) { this.quiet = .15; const h = clamp((hard - 1) / 7, 0, 1); sfx.play('Flop', main.p, (.2 + .8 * h) * (this.has(TRUNK) ? 1 : .75), 1.08 - .14 * h); if (this.bloody && hard > 2) gore.stain(main.p, this.before, .6, .25 + .45 * h); }
     this.before.copy(v); this.lying = v.lengthSq() > .3 || this.holders ? 0 : this.lying + dt; if (this.bloody && this.lying > .35) { this.bloody = false; gore.puddle(this.point(this.parts.indexOf(main)), this.has(TRUNK) ? 1.3 : .7); }

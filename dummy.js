@@ -41,9 +41,9 @@ export class Dummy {
   }
   goLimp() { this.limp = Limp.from(this.arms.root, this, this.has, this.arms.velocity); this.root.visible = false; this.heading.set(0, 0, 0); this.velocity.set(0, 0, 0); this.bleed(this.limp.parts.map(p => p.bone)); return this.limp; }
   lie(dt) {
-    this.pos.copy(this.limp.point(TRUNK)).addScaledVector(UP, -.3); if (this.limp.holders) { this.still = this.down = 0; return; }
-    const landed = this.world.ray(this.limp.point(TRUNK), V(0, -1, 0), .85); this.down += dt; const at = this.limp.point(TRUNK), slow = this.lay && at.distanceTo(this.lay) < .8 * dt; this.lay = at; this.still = slow ? this.still + dt : Math.max(0, this.still - dt);      // by how far it really got: wedged in something, its speed alone only shakes
-     if (this.still > (landed ? .2 : .45) || this.down > 4) this.getUp();
+    this.pos.copy(this.limp.point(TRUNK)).addScaledVector(UP, -.3); if (this.limp.holders) { this.still = this.down = this.limp.rising = 0; return; }
+    this.down += dt; const at = this.limp.point(TRUNK), slow = this.lay && at.distanceTo(this.lay) < .8 * dt; this.lay = at; this.still = slow ? this.still + dt : Math.max(0, this.still - dt);      // by how far it really got: wedged in something, its speed alone only shakes
+    if (this.limp.rising || this.still > .5 && this.down > 1.3 || this.down > 4) { this.limp.rising = (this.limp.rising || 0) + dt; if (this.limp.rising > .45) this.getUp(); }      // lies there, pulls itself together, stands up
   }
   getUp() {
     const { p, r } = this.limp.rootPose(), hit = this.world.ray(this.limp.point(TRUNK).addScaledVector(UP, .2), V(0, -1, 0), 3), ok = hit && this.bounds.containsPoint(hit.point.clone().addScaledVector(UP, .3)), ahead = V(0, 0, 1).applyQuaternion(r).setY(0);
