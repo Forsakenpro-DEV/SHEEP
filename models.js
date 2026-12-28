@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import { GLTFLoader } from './lib/GLTFLoader.js';
 import { night, burn, lit, setSky, clock, pond, ground } from './sky.js';
 
-const files = { Beam: 'png', Palette: 'png', Sheep_Palette: 'png', Dot: 'png', Gore_Splat: 'png', Palette_Farm: 'png', Farm_Dirt: 'png' };
+const files = { Beam: 'png', Palette: 'png', Dot: 'png', Gore_Splat: 'png', Palette_Farm: 'png', Farm_Dirt: 'png' };
 const flat = { Fold_ember: 0xff4a12, Fold_flame: 0xff7a10, Fold_flame_in: 0xffc040, Fold_lamp: 0xffb85a };
-const other = { 'Maw | Palette': 'Maw_Texture', 'Maw | Eyes': 'Maw_Texture', 'Marrow | Body': 'Marrow_Texture', 'Marrow | Eyes': 'Marrow_Texture', 'Sheep | Palette': 'Sheep_Palette', 'Sheep | Skin Texture': 'Sheep_Skin', 'Wool | Player Tint': 'Sheep_Wool', Gore_Palette: 'Sheep_Palette', Gore_Skin: 'Sheep_Skin', Gore_Wool: 'Sheep_Wool' };
+const other = { 'Maw | Palette': 'Maw_Texture', 'Maw | Eyes': 'Maw_Texture', 'Marrow | Body': 'Marrow_Texture', 'Marrow | Eyes': 'Marrow_Texture', 'Sheep Body': 'Sheep_Body', 'Sheep Strap': 'Sheep_Strap' };
 const textures = {}, made = {}, images = new THREE.TextureLoader();
 
 export function picture(name, color = true) {
