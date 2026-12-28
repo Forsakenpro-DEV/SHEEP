@@ -2,35 +2,34 @@
 import * as THREE from 'three';
 import { V, rand } from './world.js';
 
-export const LONG = 240, HEAD_START = 12, SHOW = 7, MAPS = { farm: 'THE FARM', fold: 'THE FOLD' }, SOON = 12;
-const FOLD = { sheep: [V(0, .1, 7), V(1.4, .1, 6.6), V(-1.4, .1, 6.6), V(2.6, .1, 7.2), V(-2.6, .1, 7.2), V(.8, .1, 5.4), V(-.8, .1, 5.4), V(3.6, .1, 6)], monster: V(-9, 4.25, -15), dummies: [V(-6, .1, 3), V(6, .1, -3), V(9, 4.25, -10), V(-9.6, 4.3, 0), V(5, .1, 6), V(9, 4.25, -22), V(16, 4.25, -30)] };
+export const LONG = 240, HEAD_START = 12, SHOW = 7, MAPS = { farm: 'THE FARM' }, SOON = 12;
 const pick = a => a[Math.floor(Math.random() * a.length)], from = a => V(a[0], a[1] + .05, a[2]), clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 export class Round {
   // ctx: net, places(map) (the farm's own data), begin({map, at, yaw, who, ghost, dummies}), home(), say, dummies()
-  constructor(ctx) { Object.assign(this, ctx, { phase: 'lobby', votes: new Map(), left: 0, count: -1, map: '', monster: null, was: null, players: [], caught: new Set(), win: '', due: 0, busy: false, tally: { farm: 0, fold: 0 }, warned: 0, frozen: 0 }); }
+  constructor(ctx) { Object.assign(this, ctx, { phase: 'lobby', votes: new Map(), left: 0, count: -1, map: '', monster: null, was: null, players: [], caught: new Set(), win: '', due: 0, busy: false, tally: { farm: 0 }, warned: 0, frozen: 0 }); }
   get playing() { return this.phase !== 'lobby'; }
   get mine() { return this.monster === this.net.id; }
-  reset() { const was = this.playing; Object.assign(this, { phase: 'lobby', count: -1, monster: null, players: [], win: '', frozen: 0, tally: { farm: 0, fold: 0 } }); this.votes.clear(); this.caught.clear(); if (was) this.home(); }
+  reset() { const was = this.playing; Object.assign(this, { phase: 'lobby', count: -1, monster: null, players: [], win: '', frozen: 0, tally: { farm: 0 } }); this.votes.clear(); this.caught.clear(); if (was) this.home(); }
 
   vote(map) { if (this.phase !== 'lobby') return; if (this.net.hosting) this.voted(this.net.id, map); else { this.net.tell({ t: 'vote', map }, this.net.host); } this.say(`You voted for ${MAPS[map]}.` + (this.net.on ? '' : ' Nobody else is here, so you get dummies to hunt.'), 4); }
   voted(id, map) { if (this.phase !== 'lobby' || !MAPS[map]) return; this.votes.set(id, map); const all = this.net.everyone.every(p => this.votes.has(p)); this.count = all ? Math.min(3, this.count < 0 ? 3 : this.count) : this.count < 0 ? SOON : this.count; this.send(); }
   quit() { if (!this.playing) return; if (this.net.hosting) { this.phase = 'lobby'; this.votes.clear(); this.count = -1; this.send(); this.reset(); } else this.say('Only the host can end the round.', 4); }
   hear(m, who) {
     if (m.t === 'vote' && this.net.hosting && this.net.on) this.voted(who, m.map);
-    if (m.t !== 'state' || this.net.hosting || who !== this.net.host) return; const id = x => typeof x === 'string', ok = ['lobby', 'play', 'end'].includes(m.phase) && (m.map === '' || MAPS[m.map]) && [m.left, m.count, m.frozen].every(Number.isFinite) && [m.caught, m.players].every(a => Array.isArray(a) && a.length < 20 && a.every(id)) && m.tally && Number.isInteger(m.tally.farm) && Number.isInteger(m.tally.fold); if (!ok) return;
-    const before = this.phase; Object.assign(this, { phase: m.phase, map: m.map, left: m.left, count: m.count, frozen: m.frozen, monster: id(m.monster) ? m.monster : null, players: m.players, win: m.win === 'monster' ? 'monster' : m.win === 'sheep' ? 'sheep' : '', caught: new Set(m.caught), tally: { farm: m.tally.farm, fold: m.tally.fold } });
+    if (m.t !== 'state' || this.net.hosting || who !== this.net.host) return; const id = x => typeof x === 'string', ok = ['lobby', 'play', 'end'].includes(m.phase) && (m.map === '' || MAPS[m.map]) && [m.left, m.count, m.frozen].every(Number.isFinite) && [m.caught, m.players].every(a => Array.isArray(a) && a.length < 20 && a.every(id)) && m.tally && Number.isInteger(m.tally.farm); if (!ok) return;
+    const before = this.phase; Object.assign(this, { phase: m.phase, map: m.map, left: m.left, count: m.count, frozen: m.frozen, monster: id(m.monster) ? m.monster : null, players: m.players, win: m.win === 'monster' ? 'monster' : m.win === 'sheep' ? 'sheep' : '', caught: new Set(m.caught), tally: { farm: m.tally.farm } });
     if (before === 'lobby' && this.phase !== 'lobby') this.begun(); if (before === 'play' && this.phase === 'end') this.ended(); if (before !== 'lobby' && this.phase === 'lobby') this.home();
   }
-  send(to) { this.tally = { farm: 0, fold: 0 }; for (const m of this.votes.values()) this.tally[m]++; const { phase, map, monster, players, win, tally } = this; if (this.net.on) this.net.tell({ t: 'state', phase, map, monster, players, win, tally, left: Math.round(this.left * 10) / 10, count: Math.round(this.count * 10) / 10, frozen: Math.round(this.frozen * 10) / 10, caught: [...this.caught] }, to); this.due = 2; }
+  send(to) { this.tally = { farm: 0 }; for (const m of this.votes.values()) this.tally[m]++; const { phase, map, monster, players, win, tally } = this; if (this.net.on) this.net.tell({ t: 'state', phase, map, monster, players, win, tally, left: Math.round(this.left * 10) / 10, count: Math.round(this.count * 10) / 10, frozen: Math.round(this.frozen * 10) / 10, caught: [...this.caught] }, to); this.due = 2; }
   joined(id, here) { if (!this.net.hosting) return; if (here) this.send(id); else { this.votes.delete(id); if (this.phase === 'play' && id === this.monster) this.finish('sheep'); else this.check(); this.send(); } }
 
   start() {
-    const all = this.net.everyone, best = Math.max(this.tally.farm, this.tally.fold), solo = all.length < 2; this.map = pick(Object.keys(MAPS).filter(m => this.tally[m] === best)); this.players = all; this.monster = pick(all.length > 1 ? all.filter(p => p !== this.was) : all); this.was = this.monster; this.caught.clear(); this.votes.clear(); this.win = ''; this.phase = 'play'; this.count = -1; this.left = LONG; this.frozen = solo ? 0 : HEAD_START; this.solo = solo; this.set = false; this.send(); this.begun();
+    const all = this.net.everyone, best = Math.max(...Object.values(this.tally)), solo = all.length < 2; this.map = pick(Object.keys(MAPS).filter(m => this.tally[m] === best)); this.players = all; this.monster = pick(all.length > 1 ? all.filter(p => p !== this.was) : all); this.was = this.monster; this.caught.clear(); this.votes.clear(); this.win = ''; this.phase = 'play'; this.count = -1; this.left = LONG; this.frozen = solo ? 0 : HEAD_START; this.solo = solo; this.set = false; this.send(); this.begun();
   }
   async begun() {
-    this.warned = 0; const spots = await this.places(this.map); if (this.phase === 'lobby') return; const S = spots ? { sheep: spots.spawns.map(from), monster: from(spots.monster), dummies: spots.dummies.map(from) } : FOLD, i = this.players.indexOf(this.net.id), solo = this.net.hosting && this.players.length < 2, me = this.mine, late = i < 0 || this.caught.has(this.net.id);
-    this.begin({ map: this.map, at: (me ? S.monster : S.sheep[Math.max(0, i) % S.sheep.length]).clone(), yaw: me && spots ? Math.PI : 0, monster: me, ghost: late, dummies: solo ? S.dummies : [] }); this.set = true;
+    this.warned = 0; const spots = await this.places(this.map); if (this.phase === 'lobby') return; const S = { sheep: spots.spawns.map(from), monster: from(spots.monster), dummies: spots.dummies.map(from) }, i = this.players.indexOf(this.net.id), solo = this.net.hosting && this.players.length < 2, me = this.mine, late = i < 0 || this.caught.has(this.net.id);
+    this.begin({ map: this.map, at: (me ? S.monster : S.sheep[Math.max(0, i) % S.sheep.length]).clone(), yaw: me ? Math.PI : 0, monster: me, ghost: late, dummies: solo ? S.dummies : [] }); this.set = true;
     this.say(late ? 'A round is on. Nobody can see you until the next one.' : solo ? 'You are the monster. Catch all the sheep before the time is up.' : me ? `You are the monster. You can move in ${Math.ceil(this.frozen)} seconds.` : 'You are a sheep. Run and hide, the monster is coming.', 8);
   }
   hit(id) { if (this.phase === 'play' && this.net.hosting) { this.caught.add(id); this.check(); this.send(); } }

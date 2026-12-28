@@ -6,7 +6,7 @@ VR horror game in the browser. Open the page in the Quest browser and press **En
 
 **Mouse:** WASD, Space, left and right click are your two hands, scroll while holding a sheep to pick what the other hand grabs, F throws, hold E to grow spears and press E to pull one out, P goes to The Pen, R back to the start, Esc pauses.
 
-**Together:** press **Host a room** and give the four letters (or the link) to your friends, who type them in and press **Join**. Up to 8 players. The host has to stay: when the host leaves, the room closes. Touch a map on the board in The Fold to vote. One player becomes the monster they picked in the monster hall, the others have 4 minutes to survive. Alone, a vote gives you dummies to hunt.
+**Together:** press **Host a room** and give the four letters (or the link) to your friends, who type them in and press **Join**. Up to 8 players. The host has to stay: when the host leaves, the room closes. Touch the map on the board in The Fold to vote. One player becomes the monster they picked in the monster hall, the others have 4 minutes to survive. Alone, a vote gives you dummies to hunt.
 
 Players connect straight to each other, so they can see each other's IP address: play with people you know. There is no relay server, so some networks cannot connect. There is no voice chat.
 

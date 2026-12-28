@@ -7,7 +7,7 @@ import { Limp, TRUNK, HEAD, ARML, ARMR, isArm, dress, rest } from './limp.js';
 import * as gore from './gore.js';
 
 export const FLOAT = .17;                                             // how high the legless bodies hang above the floor
-export const PENS = { fold: new THREE.Box3(V(2.5, 3.7, -40.5), V(25.5, 5.7, -15.5)), farm: new THREE.Box3(V(-58, -3, -58), V(58, 14, 58)) }, pen = PENS.fold.clone();      // how far dummies go
+export const PENS = { fold: new THREE.Box3(V(-14.5, 3.7, -64), V(32.5, 5.7, -25)), farm: new THREE.Box3(V(-58, -3, -58), V(58, 14, 58)) }, pen = PENS.fold.clone();      // how far dummies go
 const R = .28, SPHERES = [V(0, .3, 0), V(0, .67, 0)], turnTo = d => Math.atan2(d.x, d.z);
 
 export class Dummy {
