@@ -1,0 +1,35 @@
+Gore pieces, blood and sounds come from SealedMine. Sounds are cut from these Freesound recordings, all CC0 1.0 (list from SealedMine/Source/sfx/SOURCES.md):
+
+| Sound | By | Link | Used in |
+|---|---|---|---|
+| Ripping Apart Carcass | ProductionNow | https://freesound.org/people/ProductionNow/sounds/234236/ | Tear |
+| Gore Cabbage | IENBA | https://freesound.org/people/IENBA/sounds/607909/ | Tear |
+| Long Wet Pepper Crunch with Rip | minituffy | https://freesound.org/people/minituffy/sounds/385965/ | Tear |
+| Gut Rip (Unbladed) | magnuswaker | https://freesound.org/people/magnuswaker/sounds/530919/ | Tear |
+| Bone Breaks (celery snaps) | ericnorcross81 | https://freesound.org/people/ericnorcross81/sounds/574752/ | Tear, Punch, Slam, Smash |
+| Bones Crushing | ericnorcross81 | https://freesound.org/people/ericnorcross81/sounds/574751/ | Tear, Smash |
+| Neck Snap1 | sound_and_fury | https://freesound.org/people/sound_and_fury/sounds/652660/ | Tear |
+| Watermelon_Squelch4 | lolamadeus | https://freesound.org/people/lolamadeus/sounds/159669/ | Guts |
+| SFX_gross-guts-slime-goo | Perel | https://freesound.org/people/Perel/sounds/222363/ | Guts |
+| blood squirt gob splash sponge | kyles | https://freesound.org/people/kyles/sounds/453769/ | Guts |
+| Leather Belt Stretching 1_6 | Joao_Janz | https://freesound.org/people/Joao_Janz/sounds/493210/ | Stretch |
+| Dog Growl - Beast / Creature | coldvet | https://freesound.org/people/coldvet/sounds/404920/ | Snarl |
+| Body Wall Impact | jawbutch | https://freesound.org/people/jawbutch/sounds/344402/ | Hit |
+| Whoosh | qubodup | https://freesound.org/people/qubodup/sounds/60013/ | Swing |
+| Very Big Whoosh | Paul368 | https://freesound.org/people/Paul368/sounds/237980/ | Throw |
+| Gore Impact - "LOT OF HEART" | magnuswaker | https://freesound.org/people/magnuswaker/sounds/641046/ | Impact, Slam |
+| Wet Splat 2.mp3 | nebulasnails | https://freesound.org/people/nebulasnails/sounds/495117/ | Splat, Flop, Slam |
+| Wet Splat 1.mp3 | nebulasnails | https://freesound.org/people/nebulasnails/sounds/495118/ | Splat, Flop, Slam |
+| Splat 3 | sebastientate | https://freesound.org/people/sebastientate/sounds/719131/ | Splat, Flop, Slam |
+| Splats.wav | jjxmf | https://freesound.org/people/jjxmf/sounds/551449/ | Splat, Flop, Slam |
+| Slime slapping | greenlinker | https://freesound.org/people/greenlinker/sounds/794272/ | Splat, Flop, Slam |
+| Bone Breaking | wackoME | https://freesound.org/people/wackoME/sounds/413430/ | Impact, Slam |
+| BoneSnaping.mp3 | samueleunimancer | https://freesound.org/people/samueleunimancer/sounds/578874/ | Impact, Slam |
+| Bone Crunch Fast.wav | BrassKnucklesFilms | https://freesound.org/people/BrassKnucklesFilms/sounds/192146/ | Impact, Slam |
+| bone break_5.wav | Vinni_R | https://freesound.org/people/Vinni_R/sounds/630594/ | Impact, Slam |
+| Heavy Slam Impact | Qvantor | https://freesound.org/people/Qvantor/sounds/879268/ | Slam |
+| Low Thud | Qvantor | https://freesound.org/people/Qvantor/sounds/879272/ | Impact, Slam |
+| Low impact.wav | AudioPapkin | https://freesound.org/people/AudioPapkin/sounds/430978/ | Impact, Slam |
+| BODY FALL - V HVY - DIRT | leonelmail | https://freesound.org/people/leonelmail/sounds/504626/ | Flop, Slam |
+| Body fall.wav | DylanTheFish | https://freesound.org/people/DylanTheFish/sounds/417994/ | Flop, Slam |
+| Body fall_01.wav | deleted_user_2104797 | https://freesound.org/people/deleted_user_2104797/sounds/346695/ | Flop, Slam |

@@ -1,0 +1,75 @@
+// Practice sheep. Goes limp in MAW's hand and gets back up when it is dropped. Losing an arm slows it down; losing anything else, or a second arm, catches it.
+import * as THREE from 'three';
+import { clone } from './lib/SkeletonUtils.js';
+import { V, Q, UP, turnY, clamp, rand } from './world.js';
+import { Arms, smooth } from './arms.js';
+import { Limp, TRUNK, HEAD, ARML, ARMR, isArm, dress, rest } from './limp.js';
+import * as gore from './gore.js';
+
+export const FLOAT = .17;                                             // how high the legless bodies hang above the floor
+export const pen = new THREE.Box3(V(2.5, 3.7, -28.5), V(15.5, 5.7, -15.5));
+const R = .28, SPHERES = [V(0, .3, 0), V(0, .67, 0)], turnTo = d => Math.atan2(d.x, d.z);
+
+export class Dummy {
+  constructor(world, scene, sheep, kind, at, yaw) {
+    Object.assign(this, { world, kind, start: at.clone(), pos: at.clone(), yaw, has: Array(6).fill(true), loose: [], heading: V(), goal: V(), velocity: V(), nextGoal: 0, drip: 0, dripped: V(), still: 0, down: 0, rise: 1, riseFrom: V(), riseTurn: Q(), limp: null, caught: false, lostArm: false, age: 0 });
+    this.root = new THREE.Group(); this.root.add(clone(sheep)); this.arms = new Arms(this.root.children[0]); dress(this.arms.root, i => this.has[i]); scene.add(this.root); this.place();
+  }
+  place() { this.root.position.copy(this.pos); this.root.quaternion.copy(turnY(this.yaw)); }
+  destroy() { gore.heal(this.stump); this.root.removeFromParent(); this.limp?.destroy(); this.loose.forEach(l => l.destroy()); this.gone = true; }
+  // Where a hand goes to take this part of a sheep that still stands
+  point(i) { return i === TRUNK ? this.arms.root.localToWorld(V(0, .46, 0)) : i === HEAD ? this.arms.root.localToWorld(V(0, .68, .06)) : this.arms.sides[i === ARML ? 0 : 1].hand.getWorldPosition(V()); }
+
+  update(dt, hunter) {
+    if (this.caught) return (this.age += dt) < 15;
+    if (this.limp) this.lie(dt); else this.stand(dt, hunter);
+    const at = this.limp ? this.limp.point(TRUNK) : this.pos.clone().addScaledVector(UP, .5);
+    if (this.lostArm && ((this.drip -= dt) < 0 || at.distanceTo(this.dripped) > .7)) { this.drip = 2; this.dripped.copy(at); gore.stain(at, V(0, -1, 0), 2, rand(.22, .42)); }   // a trail anyone can follow
+    return true;
+  }
+  stand(dt, hunter) {
+    this.rise = Math.min(1, this.rise + dt / .5); const t = smooth(this.rise), a = this.arms.root; a.position.lerpVectors(this.riseFrom, V(0, FLOAT, 0), t); a.quaternion.slerpQuaternions(this.riseTurn, Q(), t);
+    const speed = (this.kind === 'Run' ? 4 : 1.5) * (this.lostArm ? .6 : 1), want = this.rise < 1 || this.kind === 'Still' ? V() : this.kind === 'Run' ? this.flee(dt, hunter) : this.wander(dt), d = want.clone().sub(this.heading); this.heading.add(d.clampLength(0, 6 * dt));
+    this.velocity.set(this.heading.x * speed, this.velocity.y - 11 * dt, this.heading.z * speed); this.pos.addScaledVector(this.velocity, dt); if (this.world.pushOut(this.pos, SPHERES, R, this.velocity) > .6) this.velocity.y = Math.max(this.velocity.y, -.5);
+    if (this.heading.length() > .1) { const by = turnTo(this.heading) - this.yaw; this.yaw += clamp(Math.atan2(Math.sin(by), Math.cos(by)), -7.3 * dt, 7.3 * dt); }
+    this.place(); this.arms.velocity.copy(this.heading).multiplyScalar(speed); this.arms.update(dt);
+  }
+  goLimp() { this.limp = Limp.from(this.arms.root, this, this.has, this.arms.velocity); this.root.visible = false; this.heading.set(0, 0, 0); this.velocity.set(0, 0, 0); if (this.lostArm) this.bleed(this.limp.parts.map(p => p.bone)); return this.limp; }
+  lie(dt) {
+    this.pos.copy(this.limp.point(TRUNK)).addScaledVector(UP, -.3); if (this.limp.holders) { this.still = this.down = 0; return; }
+    this.down += dt; this.still = this.limp.speed < .5 ? this.still + dt : 0; if (this.still > .7 || this.down > 5) this.getUp();
+  }
+  getUp() {
+    const { p, r } = this.limp.rootPose(), hit = this.world.ray(this.limp.point(TRUNK).addScaledVector(UP, .2), V(0, -1, 0), 3), ok = hit && pen.containsPoint(hit.point.clone().addScaledVector(UP, .3)), ahead = V(0, 0, 1).applyQuaternion(r).setY(0);
+    if (ahead.length() > .1) this.yaw = turnTo(ahead); this.pos.copy(ok ? hit.point : this.start).addScaledVector(UP, .03); this.root.visible = true; dress(this.arms.root, i => this.has[i]);   // carried out of The Pen: back where it came from
+    if (ok) { const back = turnY(-this.yaw); this.riseFrom.copy(p).sub(this.pos).applyQuaternion(back); this.riseTurn.copy(back).multiply(r); this.rise = 0; }
+    if (this.lostArm) this.bleed(['', '', 'UpperArmL', '', 'UpperArmR'].map(n => this.arms.bones[n])); this.limp.destroy(); this.limp = null; this.still = this.down = 0;
+  }
+  bleed(bones) { gore.heal(this.stump); const f = this.has[ARML] ? ARMR : ARML, d = rest.at[f].clone().sub(rest.at[f - 1]).applyQuaternion(rest.turn[f - 1].clone().invert()), n = d.length(); this.stump = gore.stump(bones[f - 1], d.normalize(), n); }
+
+  // Takes this part off, or splits it in two for the trunk. Gives back the new piece.
+  tear(cut, way) {
+    const l = this.limp, arm = isArm(cut), last = !arm || this.lostArm, at = arm ? l.parts[cut].p.clone() : l.point(cut), push = way.clone().multiplyScalar(.8); let piece; gore.heal(this.stump);
+    if (cut === TRUNK) { const head = l.has(HEAD) && l.split(HEAD); piece = l.halve(); if (head) { this.add(head); head.wake(V(0, 2.5, 0).addScaledVector(way, .3)); } } else piece = l.split(cut);
+    piece.wake(push); l.wake(push.negate()); this.add(piece); l.bloody = true; if (arm) this.has[cut] = false; gore.tear(at, way, last);
+    if (!last) { this.lostArm = true; this.bleed(l.parts.map(p => p.bone)); return piece; }
+    this.caught = true; this.add(l); this.limp = null; return piece;
+  }
+  add(l) { l.owner = null; l.bloody = true; this.loose.push(l); }
+
+  // ---- getting around
+  clear(dir, far) {
+    const from = this.pos.clone().addScaledVector(UP, .5), side = V(-dir.z, 0, dir.x); let d = far;
+    for (const s of [-.25, 0, .25]) { const h = this.world.ray(from.clone().addScaledVector(side, s), dir, far + .3); if (h) d = Math.min(d, h.distance - .3); }
+    while (d > 0 && !pen.containsPoint(from.clone().addScaledVector(dir, d))) d -= .5; return Math.max(0, d);   // never leaves The Pen
+  }
+  wander(dt) {
+    if ((this.nextGoal -= dt) < 0 || this.clear(this.goal, .7) < .6) { this.nextGoal = rand(1.5, 4); let best = -1; for (let i = 0; i < 6; i++) { const d = V(0, 0, 1).applyAxisAngle(UP, rand(0, 6.283)), c = this.clear(d, 3) + Math.random(); if (c > best) { best = c; this.goal = d; } } }
+    return this.goal;
+  }
+  flee(dt, hunter) {
+    const away = this.pos.clone().sub(hunter).setY(0); if (away.length() > 7) return this.wander(dt).clone().multiplyScalar(.4); away.normalize();
+    if ((this.nextGoal -= dt) < 0 || this.clear(this.goal, .8) < .7) { this.nextGoal = .25; let best = -9; const old = this.goal; for (let i = 0; i < 16; i++) { const d = V(0, 0, 1).applyAxisAngle(UP, i * Math.PI / 8), score = this.clear(d, 4) * .5 + d.dot(away) * 1.6 + d.dot(old) * .5; if (score > best) { best = score; this.goal = d; } } }
+    return this.goal;
+  }
+}

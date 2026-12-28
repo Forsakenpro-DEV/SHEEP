@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>S.H.E.E.P</title><link rel="icon" href="data:,">
+<style>
+html,body{margin:0;height:100%;background:#000;color:#fff;font:18px/1.45 system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;inset:0;display:block}
+#load{position:fixed;left:50%;top:50%;width:1920px;height:1080px;transform-origin:0 0}
+#load>*{position:absolute;translate:-50% -50%;left:50%}
+#black{position:fixed;inset:0;background:#000;z-index:5}
+#menu{position:fixed;inset:0;z-index:4;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#000a;text-align:center;padding:16px}
+#menu.on{display:flex}
+#menu button{font:inherit;font-size:26px;color:#fff;background:#a30d0d;border:0;padding:16px 40px;border-radius:6px;cursor:pointer;min-width:320px}
+#menu button:disabled{background:#333;color:#bbb;cursor:default}#menu button.dim{background:#2c2c2c}#menu button:focus-visible{outline:3px solid #fff}
+#menu p{margin:0;max-width:640px}
+.hud{position:fixed;z-index:3;left:0;right:0;text-align:center;text-shadow:0 1px 3px #000,0 0 2px #000;pointer-events:none}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.js"}}</script></head>
+<body>
+<div class="hud" style="top:50%;translate:0 -50%" id="dot" hidden>·</div><div class="hud" style="top:58%" id="aim"></div><div class="hud" style="bottom:12%" id="say" role="status"></div>
+<div id="menu"><img src="img/Title.png" alt="S.H.E.E.P" style="width:min(70vw,560px)"><button id="vr" disabled>Checking for VR…</button><button id="pc" class="dim">Play with mouse</button>
+<p id="how"><b>In VR:</b> swing your arms and push off the floor to move. Touch SELECT in The Pen to be MAW. Squeeze to grab a sheep, grab it with both hands and pull them apart.<br>A or X takes you to The Pen, B or Y back to the start. Right stick turns.</p>
+<p><b>Mouse:</b> WASD, Space, left and right click are your two hands, F throws, P goes to The Pen, R back to the start, Esc pauses.</p></div>
+<div id="black"><div id="load"><img src="img/Title.png" alt="S.H.E.E.P" style="width:1180px;height:182px;top:145px"><img src="img/Sheep_Head.png" alt="" style="width:610px;height:542px;top:570px"><img src="img/Bar_Frame.png" alt="" style="width:928px;height:72px;top:945px"><div id="blocks" style="width:900px;height:44px;top:945px;background:url(img/Bar_Blocks.png) 0 0/900px 44px;clip-path:inset(0 100% 0 0)"></div><p id="error" role="alert" style="top:1015px;margin:0;font-size:30px;white-space:nowrap"></p></div></div>
+<script type="module" src="main.js"></script>
+</body></html>
