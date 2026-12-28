@@ -20,7 +20,8 @@ export class Arms {
     a.hand.updateMatrixWorld(true); const wrist = at(a.hand), fingers = at(b['Middle01' + s]).add(at(b['Index01' + s])).multiplyScalar(.5).sub(wrist), out = at(thumb).sub(wrist);
     a.basis = frame(fingers, side > 0 ? V().crossVectors(out, fingers) : V().crossVectors(fingers, out)).invert().multiply(facing(a.hand)); a.palm = fingers.length() * .8; return a;
   }
-  curl(a, t) { a.fingers.forEach((f, i) => f.quaternion.copy(a.open[i]).multiply(Q().setFromAxisAngle(V(1, 0, 0), a.curl * t * (f.name.startsWith('Thumb') ? 20 : 48) * Math.PI / 180))); }
+  // t: how far to close, 0 to 1, or a value for each of index, middle and thumb
+  curl(a, t) { a.fingers.forEach((f, i) => f.quaternion.copy(a.open[i]).multiply(Q().setFromAxisAngle(V(1, 0, 0), a.curl * (t.length ? t['IMT'.indexOf(f.name[0])] : t) * (f.name.startsWith('Thumb') ? 20 : 48) * Math.PI / 180))); }
   swing(i) { this.sides[i].swing = 1; }
   update(dt, aim) {
     const flat = this.velocity.clone().setY(0), speed = flat.length(), go = clamp(speed / 1.5, 0, 1), way = speed > .001 ? flat.divideScalar(speed) : flat; this.phase += speed * dt / (this.stride * 4) * Math.PI * 2;

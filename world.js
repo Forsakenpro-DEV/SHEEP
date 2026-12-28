@@ -67,8 +67,8 @@ export class World {
 // Arm movement after SealedMine's GorillaLocomotion: a hand stops at surfaces, and what is left of its movement pushes the body the other way.
 // The body is one thing that moves (its head), for every reason it can move: the player's own steps, pushing hands, and falling.
 export class Gorilla {
-  constructor(world) { this.world = world; this.velocity = V(); this.hands = [0, 1].map(() => ({ pos: V(), touching: false, lost: true, deep: 0 })); this.history = []; this.head = null; }
-  reset() { this.velocity.set(0, 0, 0); this.history.length = 0; this.head = null; this.was = false; for (const h of this.hands) { h.lost = true; h.touching = false; } }
+  constructor(world) { this.world = world; this.velocity = V(); this.hands = [0, 1].map(() => ({ pos: V(), touching: false, lost: true, deep: 0, was: null })); this.history = []; this.head = null; }
+  reset() { this.velocity.set(0, 0, 0); this.history.length = 0; this.head = null; this.was = false; for (const h of this.hands) { h.lost = true; h.touching = false; h.was = null; } }
   body(size) { return [V(), V(0, -.29 * size, 0), V(0, -.58 * size, 0)]; }
   // rig: where the tracking space is (moved). head: the head from there. targets: where the controllers are, from there too, or null. free: hands that go through things. size: 1 for a sheep.
   tick(dt, rig, head, targets, free, size) {
@@ -77,13 +77,14 @@ export class Gorilla {
     W.move(P, balls, R, V().addVectors(rig, head).sub(P), V()); settle();
     const floor = W.ray(P, V(0, -1, 0), .58 * size); if (floor) W.move(P, [V()], R, V(0, .58 * size + R - floor.distance, 0), V()); settle();      // a floor cuts through the body: stand up on it
     const push = V(), touch = [false, false]; let pushes = 0;
-    // A planted hand moves the body by what it could not move itself. Leaning into a wall only holds on (or you could never climb it): a quick shove still pushes off
-    const plant = (h, i, t) => {
+    // A planted hand moves the body by what it could not move itself. Leaning into a wall only holds on (or you could never climb it): a quick shove still pushes off, and someone standing is eased away from it, or a hand left inside would drag them back and forth
+    const standing = !!W.ray(P, V(0, -1, 0), .84 * size), plant = (h, i, t) => {
       const p = V().subVectors(h.pos, t), c = W.closest(h.pos, HAND * 3), n = c.point && V().subVectors(h.pos, c.point).normalize();
-      if (n && n.y < .5) { const out = Math.max(0, p.dot(n)), more = out - h.deep, shove = more > 1.8 * size * dt ? more : 0; p.addScaledVector(n, shove - out); h.deep = out - shove; } else h.deep = 0;
+      if (n && n.y < .5) { const out = Math.max(0, p.dot(n)), more = out - h.deep, shove = more > 2.6 * size * dt ? more : standing ? Math.min(out, .35 * size * dt) : 0; p.addScaledVector(n, shove - out); h.deep = out - shove; } else h.deep = 0;
       push.add(p); pushes++; touch[i] = true;
     };
     const carry = (h, moved) => h.pos.copy(W.sweep(h.pos, V().addVectors(h.pos, moved), HAND).pos);      // a hand that goes along with the body still stops at walls
+    const real = this.hands.map((h, i) => { const t = targets[i], v = t && h.was && !h.lost ? V().subVectors(h.was, t).divideScalar(dt) : V(); h.was = t ? t.clone() : null; return v; });       // how fast the player pushes, which is the hands' own movement turned around
     targets.forEach((target, i) => {
       const h = this.hands[i]; if (!target) { h.lost = true; return; } const t = target.clone().add(rig), arm = V().subVectors(t, P); if (arm.length() > 1.5 * size) t.copy(P).addScaledVector(arm.normalize(), 1.5 * size);
       if (!h.touching) h.deep = 0;
@@ -103,8 +104,9 @@ export class Gorilla {
       this.velocity.y = Math.max(-14, this.velocity.y - 9.81 * dt); const before = P.clone(), up = W.move(P, balls, R, this.velocity.clone().multiplyScalar(dt), this.velocity); if (up > .6) { const f = Math.exp(-2.5 * dt); this.velocity.x *= f; this.velocity.z *= f; }
       const moved = V().subVectors(P, before); for (const h of this.hands) carry(h, moved);
     }
-    settle(); const v = V().subVectors(P, start).divideScalar(dt); if (touching) { this.history.push(v); if (this.history.length > 6) this.history.shift(); }
-    if (this.was && !touching && this.history.length) { const avg = this.history.reduce((a, b) => a.add(b), V()).divideScalar(this.history.length); if (avg.length() > .6) this.velocity.copy(avg).multiplyScalar(1.25).clampLength(0, 8.5 * Math.sqrt(size)); this.history.length = 0; }
+    settle(); if (touching) { const v = V(); touch.forEach((t, i) => { if (t) v.add(real[i]); }); this.history.push({ hand: v.divideScalar(pushes), body: V().subVectors(P, start).divideScalar(dt) }); if (this.history.length > 6) this.history.shift(); }
+    if (this.was && !touching && this.history.length) { const mean = k => this.history.reduce((a, b) => a.add(b[k]), V()).divideScalar(this.history.length), avg = mean('body').clampLength(0, mean('hand').length());      // a jump is as fast as the body really went, but never faster than the hands pushed: being lifted out of the floor is no jump, a graze is no full push
+      if (avg.length() > 1.1 * size) this.velocity.copy(avg).multiplyScalar(1.25).clampLength(0, 8.5 * Math.sqrt(size)); this.history.length = 0; }
     this.was = touching; return landed;
   }
 }

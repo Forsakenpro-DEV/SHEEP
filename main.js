@@ -8,7 +8,8 @@ import { Dummy, FLOAT, pen } from './dummy.js';
 import { TRUNK, all, setup } from './limp.js';
 import * as gore from './gore.js';
 import * as sfx from './sfx.js';
-import { clock, dome, sparks } from './sky.js';
+import { clock, dome, sparks, glows } from './sky.js';
+import { mirror } from './mirror.js';
 
 // One real metre is this many in the game. Without it the floor is a whole straight arm away and everything looks bigger than it is
 const REAL = 1.25;
@@ -65,10 +66,11 @@ function readHands(frame, space, session) {
     const i = ['left', 'right'].indexOf(src.handedness); if (i < 0) continue; const pos = p => V().copy(p.transform.position), quat = p => Q().copy(p.transform.orientation);
     if (src.hand) {
       const joint = n => { const j = src.hand.get(n); return j && frame.getJointPose(j, space); }, base = joint('middle-finger-metacarpal'), knuckle = joint('middle-finger-phalanx-proximal'), tip = joint('index-finger-tip'), thumb = joint('thumb-tip'), middle = joint('middle-finger-tip'); if (!base || !knuckle || !tip || !thumb || !middle) continue;
-      const at = pos(base).add(pos(knuckle)).multiplyScalar(.5), q = quat(base); out[i] = { local: at, tip: pos(tip).sub(at), fingers: V(0, 0, -1).applyQuaternion(q), back: V(0, 1, 0).applyQuaternion(q), grip: pos(middle).distanceTo(at) < .075 || pos(tip).distanceTo(pos(thumb)) < .03 ? 1 : 0 };
+      const at = pos(base).add(pos(knuckle)).multiplyScalar(.5), q = quat(base); out[i] = { local: at, tip: pos(tip).sub(at), fingers: V(0, 0, -1).applyQuaternion(q), back: V(0, 1, 0).applyQuaternion(q), grip: pos(middle).distanceTo(at) < .075 || pos(tip).distanceTo(pos(thumb)) < .03 ? 1 : 0, close: [tip, middle, thumb].map((f, k) => clamp(((k === 2 ? .1 : .12) - pos(f).distanceTo(at)) / .06, 0, 1)) };
     } else if (src.gripSpace) {
       const grip = frame.getPose(src.gripSpace, space); if (!grip) continue; const ray = frame.getPose(src.targetRaySpace, space), q = quat(grip), b = src.gamepad?.buttons || []; pads[i] = src.gamepad;
-      out[i] = { local: pos(grip), tip: V(0, 0, -.1).applyQuaternion(ray ? quat(ray) : q), fingers: V(0, -1, 0).applyQuaternion(q), back: V(i ? 1 : -1, 0, 0).applyQuaternion(q), grip: Math.max(b[0]?.value || 0, b[1]?.value || 0), turn: i ? src.gamepad?.axes[2] || 0 : 0 };
+      out[i] = { local: pos(grip), tip: V(0, 0, -.1).applyQuaternion(ray ? quat(ray) : q), fingers: V(0, -1, 0).applyQuaternion(q), back: V(i ? 1 : -1, 0, 0).applyQuaternion(q), grip: Math.max(b[0]?.value || 0, b[1]?.value || 0), close: [b[0]?.value || 0, b[1]?.value || 0, b.slice(3, 7).some(x => x?.touched || x?.pressed) ? 1 : 0],      // trigger: index finger, grip: middle finger, thumb: resting on the stick or a button
+        turn: i ? src.gamepad?.axes[2] || 0 : 0 };
     }
   }
   return out;
@@ -87,7 +89,7 @@ function vrStep(dt, head, yaw, look, hands) {
   landed.forEach((l, i) => { if (l) { sfx.play('Step', gorilla.hands[i].pos, player.monster ? .5 : .3, player.monster ? .75 : 1.2); player.buzz({ side: i ? 1 : -1 }, .25, 25); } });
   hands.forEach((h, i) => {
     const c = claws.hands[i], a = player.body.sides[i]; if (!h) { c.palm = null; claws.grip(c, false, dummies); a.hold = a.turn = null; a.now = false; a.fist = undefined; touching[i] = null; return; }
-    const p = palm[i].copy(gorilla.hands[i].pos), fingers = h.fingers.clone().applyQuaternion(world_), t = p.clone().add(off(h.tip)); c.palm = p; a.hold = p.clone().addScaledVector(fingers, -a.palm * k); a.now = true; a.turn = handTurn(fingers, h.back.clone().applyQuaternion(world_)); a.fist = Math.max(.12, h.grip);
+    const p = palm[i].copy(gorilla.hands[i].pos), fingers = h.fingers.clone().applyQuaternion(world_), t = p.clone().add(off(h.tip)); c.palm = p; a.hold = p.clone().addScaledVector(fingers, -a.palm * k); a.now = true; a.turn = handTurn(fingers, h.back.clone().applyQuaternion(world_)); a.fist = (h.close || [h.grip, h.grip, h.grip]).map(x => Math.max(c.limp ? .8 : .12, x));
     const b = buttonAt(t, .035 * k) || buttonAt(p, .05 * k) || null; if (b && b !== touching[i] && !c.limp) { press(b); player.buzz(c, .6, 50); } touching[i] = b;
     if (player.monster) claws.grip(c, h.grip > (c.down ? .25 : .4), dummies);
   });
@@ -158,7 +160,7 @@ async function load() {
   const get = async f => { const r = await fetch(f); if (!r.ok) throw new Error('missing ' + f); return r; };
   const [w, d, map, holo, sheepRoot, mawRoot] = await Promise.all([step(get('./models/fold.col').then(r => r.arrayBuffer()).then(World.make)), step(get('./models/fold.json').then(r => r.json())), step(model('fold')), step(model('holo')), step(model('sheep')), step(model('maw')), step(sfx.load())]);
   world = w; data = d; data.boxes = {}; for (const n in d.buttons) data.boxes[n] = new THREE.Box3(V(...d.buttons[n][0]), V(...d.buttons[n][1])); sheepModel = sheepRoot; setup(world, scene, sheepModel); await step(gore.load(world, scene));
-  scene.add(map, holo, dome(), sparks()); holograms = holo.children.filter(o => o.name.endsWith('Maw_Hologram')); const { clone } = await import('./lib/SkeletonUtils.js'), { dress } = await import('./limp.js');
+  scene.add(map, holo, dome(), sparks(), glows(data.lamps), mirror(data.mirror, () => player.body, [board])); holograms = holo.children.filter(o => o.name.endsWith('Maw_Hologram')); const { clone } = await import('./lib/SkeletonUtils.js'), { dress } = await import('./limp.js');
   const mine = clone(sheepModel); dress(mine, () => true); sheep = new Arms(mine); maw = new Arms(mawRoot, .5, .28); mawRoot.scale.setScalar(MAW); scene.add(mine, mawRoot); gorilla = new Gorilla(world); claws = new Claws(world, player); setMonster(false); player.floor.copy(START); await step();
   mouseStep(1 / 60); renderer.compile(scene, camera); await step(); ready = true; $('black').remove(); $('menu').classList.add('on');
   const vr = await navigator.xr?.isSessionSupported('immersive-vr').catch(() => false); $('vr').disabled = !vr; $('vr').textContent = vr ? 'Enter VR' : isSecureContext ? 'No VR headset found' : 'VR needs an https link'; $('vr').onclick = startVR; $('pc').onclick = lock;

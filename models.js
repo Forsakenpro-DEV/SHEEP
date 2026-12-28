@@ -1,7 +1,7 @@
 // Loads the models and gives them cheap materials: the map carries its own baked light, everything that moves gets two simple lamps.
 import * as THREE from 'three';
 import { GLTFLoader } from './lib/GLTFLoader.js';
-import { night, burn, lit } from './sky.js';
+import { night, burn, lit, setSky } from './sky.js';
 
 const files = { Beam: 'png', Palette: 'png', Sheep_Palette: 'png', Dot: 'png', Gore_Splat: 'png' };
 const flat = { Fold_ember: 0xff4a12, Fold_flame: 0xff7a10, Fold_flame_in: 0xffc040, Fold_lamp: 0xffb85a, Fold_holo_edge: 0x38c8ff };
@@ -22,7 +22,7 @@ const material = name => made[name] ??= (async () => {
   if (flat[name]) return new B({ color: flat[name] });
   if (name === 'Fold_Hologram') return new B({ map: await picture('Hologram'), transparent: true, opacity: .75, blending: THREE.AdditiveBlending, depthWrite: false });
   if (name === 'Fold_Beam') return new B({ map: await picture('Beam'), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-  if (name === 'Fold_Night') return night();
+  if (name === 'Fold_Night') { setSky(await picture('Sky')); return night(); }
   if (name === 'Fold_Projector') return new B({ map: await picture(name.slice(5)) });
   if (name.startsWith('Fold_')) return lit(new B({ map: await picture(name.slice(5)), lightMap: await light(), lightMapIntensity: Math.PI }));
   if (name === 'Gore_Red' || name === 'Gore') return new THREE.MeshPhongMaterial({ map: await picture('Gore_Base'), normalMap: await picture('Gore_Normal', false), color: new THREE.Color(1.5, 1.3, 1.3), specular: 0x664444, shininess: 40 });

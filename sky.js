@@ -3,12 +3,10 @@ import * as THREE from 'three';
 
 export const clock = { value: 0 };
 
-// Painted by looking direction, so windows and the open doors look out on a real place: moon and clouds far off, three rows of pines at their own distance, rain in front.
+// A real sky (Poly Haven's Kloppenheim 07, CC0) seen by looking direction, so windows and the open doors look out on a real place. Three rows of pines stand in front of it at their own distance, and rain.
 const paint = `
-varying vec3 vAt; uniform float time;
+varying vec3 vAt; uniform float time; uniform sampler2D sky;
 float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
-float grid(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(grid(i), grid(i + vec2(1, 0)), f.x), mix(grid(i + vec2(0, 1)), grid(i + vec2(1, 1)), f.x), f.y); }
 vec3 rgb(float r, float g, float b) { return pow(vec3(r, g, b) / 255., vec3(2.2)); }
 // Where the look meets a round wall this far from the middle of the building: x along it from 0 to 1, y metres above the ground
 vec2 wall(vec3 d, float far) {
@@ -28,16 +26,15 @@ float rain(vec3 d, float far, float n, float seed) {
   return step(.55, hash(floor(y) * 3.1 + c + seed)) * smoothstep(.16, .0, fract(y)) * smoothstep(.09, .03, abs(fract(u) - .5));
 }
 void main() {
-  vec3 d = normalize(vAt - cameraPosition), c = mix(rgb(58., 104., 160.), rgb(17., 32., 68.), smoothstep(-.02, .75, d.y));
-  vec3 moon = normalize(vec3(-.36, .47, -1.)); float near = acos(clamp(dot(d, moon), -1., 1.));
-  c += rgb(120., 150., 200.) * .9 * exp(-near * 7.); vec2 s = d.xz / max(d.y, .08) * 1.3 + time * .012; float cloud = noise(s) * .55 + noise(s * 2.3 + 4.) * .3 + noise(s * 5.1) * .15;
-  c = mix(c, rgb(225., 232., 240.) * (.9 - .22 * noise(d.xy * 60.)), smoothstep(.062, .058, near)); c = mix(c, mix(rgb(24., 42., 80.), rgb(104., 134., 178.), .75 * exp(-near * 3.5)), smoothstep(.42, .75, cloud) * smoothstep(.05, .3, d.y) * .8);
-  c = mix(c, rgb(47., 85., 134.), pines(d, 66., 6.5, 17., 11.)); c = mix(c, rgb(31., 58., 102.), pines(d, 48., 5.5, 12.5, 47.)); c = mix(c, rgb(16., 32., 62.), pines(d, 34., 4.6, 8.5, 83.));
+  vec3 d = normalize(vAt - cameraPosition), c = texture2D(sky, vec2(fract(atan(d.x, -d.z) / 6.28318 + .6045 + .058), acos(clamp(d.y, -1., 1.)) / 3.14159 / .53)).rgb * 1.15;      // turned so the moon stands in the left window over the hearth
+  c = mix(c, rgb(38., 56., 92.), pines(d, 66., 6.5, 17., 11.)); c = mix(c, rgb(23., 37., 66.), pines(d, 48., 5.5, 12.5, 47.)); c = mix(c, rgb(9., 16., 32.), pines(d, 34., 4.6, 8.5, 83.));
   c += rgb(150., 185., 225.) * (.34 * rain(d, 30., 620., 5.) + .22 * rain(d, 44., 1300., 31.));
   gl_FragColor = vec4(c, 1.);
   #include <colorspace_fragment>
 }`;
-const shader = (at, side) => new THREE.ShaderMaterial({ uniforms: { time: clock }, vertexShader: `varying vec3 vAt; void main() { ${at} }`, fragmentShader: paint, side });
+const picture = { value: null };
+export const setSky = t => { t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.minFilter = THREE.LinearFilter; t.generateMipmaps = false; picture.value = t; };
+const shader = (at, side) => new THREE.ShaderMaterial({ uniforms: { time: clock, sky: picture }, vertexShader: `varying vec3 vAt; void main() { ${at} }`, fragmentShader: paint, side });
 export const night = () => shader('vAt = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vAt, 1.);', THREE.FrontSide);
 export function dome() {                                                 // everything beyond the windows' own panes: behind all else, wherever you stand
   const m = new THREE.Mesh(new THREE.SphereGeometry(30, 24, 16), shader('vAt = cameraPosition + position; gl_Position = (projectionMatrix * viewMatrix * vec4(vAt, 1.)).xyww;', THREE.BackSide)); m.frustumCulled = false; m.renderOrder = 1; m.material.depthWrite = false; return m;
@@ -60,6 +57,15 @@ export function lit(material) {
     s.uniforms.time = clock; s.vertexShader = 'varying vec3 vAt;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vAt = position;');
     s.fragmentShader = `varying vec3 vAt; ${flicker}\n` + s.fragmentShader.replace('lightMapTexel.rgb * lightMapIntensity', `lightMapTexel.rgb * lightMapIntensity * (1. + flick() * .5 / (1. + .09 * dot(vAt - ${HEARTH}, vAt - ${HEARTH})))`);
   }; return material;
+}
+// The glow around every lantern and candle: one soft disc each, always facing you, breathing a little
+export function glows(lamps) {
+  const g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1); g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('lamp', new THREE.InstancedBufferAttribute(new Float32Array(lamps.flat()), 4)); g.instanceCount = lamps.length;
+  const m = new THREE.ShaderMaterial({ uniforms: { time: clock }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    vertexShader: `uniform float time; attribute vec4 lamp; varying vec2 vAt; varying float vLit; void main() { vAt = position.xy * 2.; float k = lamp.x * 3.1 + lamp.z * 1.7; vLit = 1. + .07 * sin(time * 7.3 + k) + .05 * sin(time * 12.1 + k * 2.);
+      vec4 v = viewMatrix * vec4(lamp.xyz, 1.); float far = length(v.xyz); v.xyz *= 1. - min(.22, far * .3) / far; v.xy += position.xy * lamp.w; gl_Position = projectionMatrix * v; vLit *= smoothstep(.15, .8, far); }`,
+    fragmentShader: 'varying vec2 vAt; varying float vLit; void main() { float r = length(vAt); if (r > 1.) discard; float a = 1. - r; gl_FragColor = vec4(vec3(1., .5, .16) * (a * a * .34 + pow(a, 7.) * .75) * vLit, 1.); }' });
+  const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.renderOrder = 2; return o;
 }
 export function sparks() {
   const n = 26, g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); g.setAttribute('seed', new THREE.BufferAttribute(Float32Array.from({ length: n }, (_, i) => i + Math.random()), 1));
