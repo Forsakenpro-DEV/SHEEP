@@ -35,3 +35,5 @@ Gore pieces, blood and sounds come from SealedMine. Sounds are cut from these Fr
 | Body fall_01.wav | deleted_user_2104797 | https://freesound.org/people/deleted_user_2104797/sounds/346695/ | Flop, Slam |
 
 Night sky: Kloppenheim 07 (Pure Sky) from Poly Haven, CC0 1.0, https://polyhaven.com/a/kloppenheim_07_puresky (graded darker and bluer here).
+
+Movement: a port of GorillaLocomotion, Copyright (c) 2021 Another-Axiom, MIT License, https://github.com/Another-Axiom/GorillaLocomotion (license text in lib/LICENSE-GorillaLocomotion).

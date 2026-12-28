@@ -1,6 +1,7 @@
 // S.H.E.E.P in the browser: loading, the player in VR and with a mouse, The Pen.
 import * as THREE from 'three';
-import { World, Gorilla, V, Q, UP, turnY, clamp } from './world.js';
+import { World, V, Q, UP, turnY, clamp } from './world.js';
+import { Gorilla } from './gorilla.js';
 import { model } from './models.js';
 import { Arms, frame as handTurn } from './arms.js';
 import { Claws } from './claws.js';
@@ -81,16 +82,18 @@ function goTo(floor, yaw) {
   if (claws) claws.letGo(); if (!player.vr) { player.floor.copy(floor); player.yaw = yaw; pitch = 0; velocity.set(0, 0, 0); return; }
   rig.rotation.y = yaw - headYaw; rig.position.copy(floor).addScaledVector(UP, .78 * player.size + .03).sub(off(headLocal)); bodyYaw = yaw; gorilla.reset(); gorilla.head = rig.position.clone().add(off(headLocal));
 }
+let rested = 0;       // turning into MAW moves the hand, which must not press SELECT a second time
 function vrStep(dt, head, yaw, look, hands) {
+  rested -= dt;
   headLocal.copy(head); headYaw = yaw; const stick = hands[1]?.turn || 0;
-  if (Math.abs(stick) > .7 && !turned) { const at = rig.position.clone().add(off(head)); rig.rotation.y -= Math.sign(stick) * Math.PI / 4; bodyYaw -= Math.sign(stick) * Math.PI / 4; rig.position.copy(at).sub(off(head)); for (const h of gorilla.hands) h.lost = true; } turned = Math.abs(stick) > (turned ? .4 : .7);
-  const h0 = off(head), k = player.size, landed = gorilla.tick(dt, rig.position, h0, hands.map(h => h && off(h.local)), claws.hands.map(h => !!h.limp), k);
+  if (Math.abs(stick) > .7 && !turned) { const at = rig.position.clone().add(off(head)); rig.rotation.y -= Math.sign(stick) * Math.PI / 4; bodyYaw -= Math.sign(stick) * Math.PI / 4; rig.position.copy(at).sub(off(head)); gorilla.turn(-Math.sign(stick) * Math.PI / 4); } turned = Math.abs(stick) > (turned ? .4 : .7);
+  const h0 = off(head), k = player.size, landed = gorilla.tick(dt, rig.position, h0, hands.map(h => h && off(h.local)), claws.hands.map(h => !!h.limp), k, player.monster);
   const world_ = turnY(rig.rotation.y); player.eye.copy(rig.position).add(off(head)); player.look.copy(look).applyQuaternion(world_); player.yaw = rig.rotation.y + yaw; player.floor.copy(player.eye).addScaledVector(UP, -.78 * k);
   landed.forEach((l, i) => { if (l) { sfx.play('Step', gorilla.hands[i].pos, player.monster ? .5 : .3, player.monster ? .75 : 1.2); player.buzz({ side: i ? 1 : -1 }, .25, 25); } });
   hands.forEach((h, i) => {
     const c = claws.hands[i], a = player.body.sides[i]; if (!h) { c.palm = null; claws.grip(c, false, dummies); a.hold = a.turn = null; a.now = false; a.fist = undefined; touching[i] = null; return; }
     const p = palm[i].copy(gorilla.hands[i].pos), fingers = h.fingers.clone().applyQuaternion(world_), t = p.clone().add(off(h.tip)); c.palm = p; a.hold = p.clone().addScaledVector(fingers, -a.palm * k); a.now = true; a.turn = handTurn(fingers, h.back.clone().applyQuaternion(world_)); a.fist = (h.close || [h.grip, h.grip, h.grip]).map(x => Math.max(c.limp ? .8 : .12, x));
-    const b = buttonAt(t, .035 * k) || buttonAt(p, .05 * k) || null; if (b && b !== touching[i] && !c.limp) { press(b); player.buzz(c, .6, 50); } touching[i] = b;
+    const b = buttonAt(t, .035 * k) || buttonAt(p, .05 * k) || null; if (b && b !== touching[i] && !c.limp && rested <= 0) { rested = .5; press(b); player.buzz(c, .6, 50); } touching[i] = b;
     if (player.monster) claws.grip(c, h.grip > (c.down ? .25 : .4), dummies);
   });
   if (player.monster) claws.carry(dt);
