@@ -1,0 +1,7 @@
+// Several pages play together: keeps a page going that is in the background. const G = await (await import('./together.js')).go()
+export async function go(code) {
+  for (let i = 0; i < 200 && !(window.game && game.ready); i++) await new Promise(r => setTimeout(r, 100)); const g = game; g.renderer.setAnimationLoop(null); await g.farm(); window.seen = []; const s = document.querySelector('#say'); new MutationObserver(() => s.textContent && seen.push(s.textContent)).observe(s, { childList: true, characterData: true, subtree: true });
+  const w = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 33)']))); let last = performance.now(); window.errors = []; w.onmessage = () => { const n = performance.now(), dt = Math.min(.05, (n - last) / 1000); last = n; if (window.hold) return; try { window.drive?.(dt); g.mouseStep(dt); g.worldStep(dt); } catch (e) { if (errors.length < 5) errors.push(e.stack.slice(0, 600)); } };
+  if (code === '') { const R = Math.random, st = g.round.start, sd = g.round.send; g.round.start = function () { Math.random = () => 0; try { st.call(this); } finally { Math.random = R; } }; g.round.send = function (...a) { const k = Math.random; Math.random = R; sd.apply(this, a); Math.random = k; }; }      // the host is the first monster
+  if (code !== undefined) await g.open(code || undefined); return [g.net.code, g.net.everyone.length, document.querySelector('#status').textContent];
+}

@@ -20,6 +20,8 @@ function shape() {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.computeVertexNormals(); return g;
 }
 
+const STICKS = { [TRUNK]: 'Chest', [HEAD]: 'Head', [ARML]: 'ForearmL', [ARMR]: 'ForearmR' };
+
 export class Spears {
   constructor(world, scene, player) {
     Object.assign(this, { world, scene, player, geometry: shape(), material: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), loose: [], hands: [-1, 1].map(side => ({ side, grown: 0, grow: false, held: null, pin: null, in: null, last: null, down: false, was: [], bud: null })) });
@@ -27,15 +29,16 @@ export class Spears {
   }
   mesh() { const m = new THREE.Mesh(this.geometry, this.material); m.frustumCulled = false; this.scene.add(m); return m; }
   get armed() { return this.player.who === 'marrow'; }
-  // Out from under the wrist, forward past the palm and the fingers
-  spike(fingers, back) { return fingers.clone().addScaledVector(back, -.1).normalize(); }
-  bud(h) { const a = this.player.body.sides[h.side < 0 ? 0 : 1], turn = facing(a.hand).multiply(a.basis.clone().invert()), back = V(0, 1, 0).applyQuaternion(turn); return { from: at(a.hand).addScaledVector(back, -.045 * this.player.size), dir: this.spike(V(0, 0, 1).applyQuaternion(turn), back) }; }
+  // It is rooted inside the forearm and comes out of the inner side of the wrist, forward past the palm and the fingers
+  spike(fingers, back) { return fingers.clone().addScaledVector(back, -.24).normalize(); }
+  root(wrist, fingers, back, k) { return wrist.clone().addScaledVector(fingers, -.12 * k).addScaledVector(back, -.028 * k); }
+  bud(h, a = this.player.body.sides[h.side < 0 ? 0 : 1], k = this.player.size) { const turn = facing(a.hand).multiply(a.basis.clone().invert()), back = V(0, 1, 0).applyQuaternion(turn); const fingers = V(0, 0, 1).applyQuaternion(turn); return { from: this.root(at(a.hand), fingers, back, k), dir: this.spike(fingers, back) }; }
   // VR: does this hand hang on its spear? It goes in by stabbing with a squeezed hand, or by squeezing when it is already in something
   stab(h, i, palm, fingers, back, fresh) {
-    const k = this.player.size, dir = this.spike(fingers, back), from = palm.clone().addScaledVector(fingers, -this.player.body.sides[i].palm * k), n = LONG * k, into = h.last ? palm.clone().sub(h.last).dot(dir) / this.dt : 0; h.last = palm.clone();
-    if (into > 1) { const d = (this.dummies || []).find(d => !d.caught && !d.limp && [TRUNK, HEAD, ARML, ARMR].some(p => { if (!d.has[p]) return false; const c = d.point(p); return c.distanceTo(from.clone().addScaledVector(dir, clamp(c.clone().sub(from).dot(dir), 0, n))) < THICK[p]; })); if (d && d !== h.in) { d.slow = SLOW; const spot = d.point(TRUNK); gore.stain(spot, V(0, -1, 0), 2, .3); sfx.play('Splat', spot, .4, 1.3); this.player.buzz(h, .8, 80); } h.in = d; } else if (into < -.5) h.in = null;
+    const k = this.player.size, dir = this.spike(fingers, back), from = this.root(palm.clone().addScaledVector(fingers, -this.player.body.sides[i].palm * k), fingers, back, k), n = LONG * k, into = h.last ? palm.clone().sub(h.last).dot(dir) / this.dt : 0; h.last = palm.clone();
+    if (into > 1) { const d = (this.dummies || []).find(d => !d.caught && !d.limp && [TRUNK, HEAD, ARML, ARMR].some(p => { if (!d.has[p]) return false; const c = d.point(p); return c.distanceTo(from.clone().addScaledVector(dir, clamp(c.clone().sub(from).dot(dir), 0, n))) < THICK[p]; })); if (d && d !== h.in) { d.slow = SLOW; this.on?.stab(d); const spot = d.point(TRUNK); gore.stain(spot, V(0, -1, 0), 2, .3); sfx.play('Splat', spot, .4, 1.3); this.player.buzz(h, .8, 80); } h.in = d; } else if (into < -.5) h.in = null;
     if (h.pin || !h.down || !(fresh || into > .7)) return; const hit = this.world.ray(from, dir, n - DEEP * k); if (!hit) return;
-    h.pin = palm.clone(); this.put(h.bud, from.addScaledVector(back, -.045 * k), dir, k); this.stick(h, hit.point);
+    h.pin = palm.clone(); this.put(h.bud, from, dir, k); this.stick(h, hit.point);
   }
   stick(h, p) { sfx.play('Impact', p, .12, 1.6); this.player.buzz(h, .7, 60); this.sticks = (this.sticks || 0) + 1; }
   put(m, from, dir, size) { m.position.copy(from); m.quaternion.setFromUnitVectors(UP, dir); m.scale.setScalar(size); }
@@ -49,7 +52,7 @@ export class Spears {
     let best = null; for (const s of this.loose) if (s.sheep) { const d = this.along(s.mesh, palm); if (d < far) { far = d; best = { spear: s }; } } return best;
   }
   take(h, f) {
-    let s = f.spear; if (f.wrist) { f.wrist.grown = 0; f.wrist.bud.visible = false; s = { mesh: this.mesh() }; sfx.play('Tear', f.wrist.bud.position, .10, 2.1); this.player.buzz(f.wrist, .7, 90); } else { this.loose.splice(this.loose.indexOf(s), 1); this.free(s); }
+    let s = f.spear; if (f.wrist) { f.wrist.grown = 0; f.wrist.bud.visible = false; s = { mesh: this.mesh() }; sfx.play('Tear', f.wrist.bud.position, .10, 2.1); this.player.buzz(f.wrist, .7, 90); } else { this.loose.splice(this.loose.indexOf(s), 1); this.on?.pull(s); this.free(s); }
     h.held = s; h.was = []; this.player.buzz(h, .5, 60);
   }
   free(s) { if (!s.sheep) return; s.sheep.slow = 0; gore.stain(s.mesh.position, V(0, -1, 0), 2, .25); sfx.play('Guts', s.mesh.position, .25, 1.3); s.sheep = null; }
@@ -63,8 +66,12 @@ export class Spears {
   letGo(h, v) {
     const s = h.held, n = h.was.length; h.held = null; if (!this.player.vr) s.mesh.position.copy(this.player.eye).addScaledVector(this.player.look, .2);      // with a mouse it flies from the middle of the view, so it goes where you aim
     v ??= n > 3 ? h.was[n - 1].clone().sub(h.was[n - 4]).divideScalar(3 * this.dt) : V(); v.multiplyScalar(THROW).clampLength(0, FASTEST); const hard = v.length() > 3.5 && this.armed && !s.used; if (hard) this.assist(s.mesh.position, v); s.used = true;
-    Object.assign(s, { flying: true, from: s.mesh.position.clone(), v, hard, age: 0, sheep: null }); this.loose.push(s); if (hard) sfx.play('Swing', s.from, .12, 1.5);
+    Object.assign(s, { flying: true, from: s.mesh.position.clone(), v, hard, age: 0, sheep: null }); this.loose.push(s); s.id = Math.random().toString(36).slice(2, 10); s.ghost = false; this.on?.throw(s); if (hard) sfx.play('Swing', s.from, .12, 1.5);
   }
+  // Spears of the others: how one flies, where it sticks, and that it is gone
+  ghost(id, a) { const m = this.mesh(), v = V(a[7], a[8], a[9]).clampLength(0, FASTEST); m.position.set(a[0], a[1], a[2]); m.quaternion.set(a[3], a[4], a[5], a[6]).normalize(); m.scale.setScalar(clamp(a[10], .5, 2)); this.loose.push({ id, mesh: m, flying: true, from: m.position.clone(), v, hard: v.length() > 3.5, age: 0, sheep: null, used: true, ghost: true }); sfx.play('Swing', m.position, .12, 1.5); }
+  stuck(id, d, i, at, slow) { let s = this.loose.find(s => s.id === id); if (!s) this.loose.push(s = { id, mesh: this.mesh(), v: V(), used: true, ghost: true }); if (!STICKS[i]) return; Object.assign(s, { flying: false, age: 0, sheep: d, bone: d.arms.bones[STICKS[i]], stuck: new THREE.Matrix4().fromArray(at) }); d.slow = slow; const p = d.point(i); gore.stain(p, V(0, -1, 0), 2, .3); sfx.play('Splat', p, .5, 1.3); }
+  gone(id) { const s = this.loose.find(s => s.id === id); if (s) { this.loose.splice(this.loose.indexOf(s), 1); if (s.sheep) s.sheep.slow = 0; s.mesh.removeFromParent(); } }
   // Turns the throw at most BEND towards the sheep nearest its path, and only if it was within NEAR of it
   assist(from, v) {
     const speed = v.length(), dir = v.clone().normalize(); let best = NEAR, to = null;
@@ -77,6 +84,7 @@ export class Spears {
     if (near) this.take(this.hands[1], { spear: near }); else if (wrist) this.take(this.hands[wrist.side < 0 ? 1 : 0], { wrist });
   }
   get holding() { return this.hands.find(h => h.held); }
+  wipe() { for (const s of this.loose.splice(0)) s.mesh.removeFromParent(); }
   clear() { for (const h of this.hands) { h.grown = 0; h.pin = h.in = h.last = null; h.bud.visible = false; h.held?.mesh.removeFromParent(); h.held = null; } }      // turned into someone else
 
   update(dt, dummies) {
@@ -90,7 +98,7 @@ export class Spears {
   fly(s, dt, dummies) {
     const m = s.mesh, n = LONG * m.scale.y, far = m.position.distanceTo(s.from) + n, p = power(far); s.v.y -= (s.hard && far < STRONG ? FALL : 14) * dt; if (far > SPENT) { s.v.x *= Math.exp(-3 * dt); s.v.z *= Math.exp(-3 * dt); }
     const dir = s.v.clone().normalize(); if (s.hard) m.quaternion.slerp(Q().setFromUnitVectors(UP, dir), 1 - Math.exp(-18 * dt)); const point = V(0, 1, 0).applyQuaternion(m.quaternion), tip = m.position.clone().addScaledVector(point, n), step = s.v.length() * dt;
-    if (s.hard && p > 0) for (const d of dummies) {
+    if (s.hard && p > 0 && !s.ghost) for (const d of dummies) {
       if (d.caught || d.limp) continue;
       for (const i of [HEAD, TRUNK, ARML, ARMR]) { if (!d.has[i]) continue; const c = d.point(i), t = clamp(c.clone().sub(tip).dot(dir), 0, step), q = tip.clone().addScaledVector(dir, t); if (c.distanceTo(q) < THICK[i]) return this.hit(s, d, i, c.lerp(q, .45), point, p); }
     }
@@ -99,8 +107,8 @@ export class Spears {
     return m.position.y > -5 && (s.age += dt) < 12;
   }
   hit(s, d, i, spot, point, p) {
-    s.flying = false; s.age = 0; s.sheep = d; d.slow = SLOW * p; const b = d.arms.bones, bone = i === HEAD ? b.Head : i === TRUNK ? b.Chest : i === ARML ? b.ForearmL : b.ForearmR; s.bone = bone; s.mesh.position.copy(spot).addScaledVector(point, -LONG * s.mesh.scale.y * .86); s.mesh.updateMatrixWorld(true); bone.updateWorldMatrix(true, false);
-    s.stuck = new THREE.Matrix4().copy(bone.matrixWorld).invert().multiply(s.mesh.matrixWorld); gore.stain(spot, V(0, -1, 0), 2, .3); sfx.play('Splat', spot, .5, 1.3); this.hits = (this.hits || 0) + 1; return true;
+    s.flying = false; s.age = 0; s.sheep = d; d.slow = SLOW * p; const bone = d.arms.bones[STICKS[i]]; s.bone = bone; s.mesh.position.copy(spot).addScaledVector(point, -LONG * s.mesh.scale.y * .86); s.mesh.updateMatrixWorld(true); bone.updateWorldMatrix(true, false);
+    s.stuck = new THREE.Matrix4().copy(bone.matrixWorld).invert().multiply(s.mesh.matrixWorld); gore.stain(spot, V(0, -1, 0), 2, .3); sfx.play('Splat', spot, .5, 1.3); this.hits = (this.hits || 0) + 1; this.on?.hit(s, d, i); return true;
   }
   stay(s, dt) {
     if (s.sheep) { const d = s.sheep; if (d.gone || d.caught || d.limp) { s.sheep = null; Object.assign(s, { flying: true, hard: false, from: s.mesh.position.clone(), v: V(), age: 0 }); return !d.gone; } if (d.slow > 0) { s.bone.updateWorldMatrix(true, false); const x = V(); s.mesh.matrix.multiplyMatrices(s.bone.matrixWorld, s.stuck).decompose(s.mesh.position, s.mesh.quaternion, x); return true; } this.free(s); Object.assign(s, { flying: true, hard: false, from: s.mesh.position.clone(), v: V(), age: 0 }); return true; }      // it has worked itself out

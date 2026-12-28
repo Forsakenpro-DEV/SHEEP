@@ -13,8 +13,8 @@ export class Gorilla {
   // Turn()
   turn(angle) { const q = turnY(angle); this.average.applyQuaternion(q); for (const v of this.history) v.applyQuaternion(q); for (const h of this.hands) h.lost = true; }
 
-  // rig: where the tracking space is (moved). head: the head from there. targets: where the controllers are, from there too, or null. free: hands that go through things. pins: where a hand hangs on a spike, or null (not in the original). size: 1 for a sheep. fast: is it
-  tick(dt, rig, head, targets, free, size, fast, pins = []) {
+  // rig: where the tracking space is (moved). head: the head from there. targets: where the controllers are, from there too, or null. free: hands that go through things. pins: where a hand hangs on a spike, or null (not in the original). slow: under 1 for a sheep with a spear in it or without its arms (not in the original). size: 1 for a sheep. fast: is it
+  tick(dt, rig, head, targets, free, size, fast, pins = [], slow = 1) {
     const W = this.world, R = HEAD * size, reach = minimumRaycastDistance * size, balls = [V(), V(0, -.29 * size, 0), V(0, -.58 * size, 0)], P = this.head ??= plus(rig, head), settle = () => rig.copy(P).sub(head);
     if (plus(rig, head).distanceTo(P) > 1.2 * size) settle();                               // the headset was put on or recentred: the view jumped, the body did not
     // the Rigidbody. First the player's own steps: being lifted out of the floor by those is no jump, so it is not in the velocity
@@ -34,7 +34,7 @@ export class Gorilla {
     });
     const both = () => (colliding[0] || was[0]) && (colliding[1] || was[1]), movement = first[0].add(first[1]); if (both()) movement.divideScalar(2);
     const end = this.iterative(P, R, movement, defaultPrecision, false); if (end) movement.subVectors(end, P);
-    movement.clampLength(0, 14 * dt * size);                                                // not in the original: a hand that comes free after being stuck pulls you along over a few frames instead of teleporting you
+    movement.multiplyScalar(slow).clampLength(0, 14 * dt * size);                                                // not in the original: a hand that comes free after being stuck pulls you along over a few frames instead of teleporting you
     if (movement.lengthSq()) { W.move(P, balls, R, movement, V()); settle(); }
     this.hands.forEach((h, i) => {
       if (!solid(i)) return; const now = current(i), hit = this.iterative(h.pos, reach, minus(now, h.pos), defaultPrecision, !both()); h.pos.copy(hit || now); if (hit) colliding[i] = true;
@@ -42,7 +42,7 @@ export class Gorilla {
     // StoreVelocities()
     this.index = (this.index + 1) % velocityHistorySize; const speed = minus(rig, lastPosition).divideScalar(dt); this.average.addScaledVector(minus(speed, this.history[this.index]), 1 / velocityHistorySize); this.history[this.index] = speed;
     const { maxJumpSpeed, jumpMultiplier } = JUMP[fast ? 'fast' : 'slow'];
-    if ((colliding[0] || colliding[1]) && this.average.length() > velocityLimit) this.velocity.copy(this.average).multiplyScalar(jumpMultiplier).clampLength(0, maxJumpSpeed);
+    if ((colliding[0] || colliding[1]) && this.average.length() > velocityLimit) this.velocity.copy(this.average).multiplyScalar(jumpMultiplier).clampLength(0, maxJumpSpeed * slow);
     // a hand that is stuck far away comes loose
     this.hands.forEach((h, i) => {
       if (!colliding[i] || pinned(i)) return; const now = current(i), arm = minus(now, P), n = arm.length();

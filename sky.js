@@ -3,6 +3,14 @@ import * as THREE from 'three';
 
 export const clock = { value: 0 };
 
+// Dark fog, only on the farm: thicker near the ground, drifting in banks. It takes the place of three's own fog, so every material has it. Of THREE.Fog's numbers near is how thick it is (0: none) and far is the time
+const fogged = `float bank(vec2 p, float t) { return .5 + .25 * sin(p.x * .11 + t * .13 + 1.7 * sin(p.y * .07)) + .25 * sin(p.y * .13 - t * .1 + 1.3 * sin(p.x * .05 + t * .05)); }
+float fogAt(vec3 at, float thick, float t) { vec3 r = at - cameraPosition; float n = length(r), low = exp(-.38 * max(0., (at.y + cameraPosition.y) * .5 + .5)); return 1. - exp(-pow(n * thick * (.62 + 1.5 * low * bank(at.xz, t)), 1.35)); }
+`;
+export const MIST = new THREE.Color(.0085, .0130, .0215), mist = { value: .078 };
+Object.assign(THREE.ShaderChunk, { fog_pars_vertex: '#ifdef USE_FOG\n varying vec3 vFogAt;\n#endif', fog_vertex: '#ifdef USE_FOG\n vFogAt = (inverse(viewMatrix) * mvPosition).xyz;\n#endif',
+  fog_pars_fragment: `#ifdef USE_FOG\n uniform vec3 fogColor; uniform float fogNear, fogFar; varying vec3 vFogAt;\n${fogged}#endif`, fog_fragment: '#ifdef USE_FOG\n gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogAt(vFogAt, fogNear, fogFar));\n#endif' });
+
 // A real sky (Poly Haven's Kloppenheim 07, CC0) seen by looking direction, so windows and the open doors look out on a real place. Three rows of pines stand in front of it at their own distance, and rain.
 const paint = `
 varying vec3 vAt; uniform float time; uniform sampler2D sky;
@@ -40,6 +48,26 @@ export function dome() {                                                 // ever
   const m = new THREE.Mesh(new THREE.SphereGeometry(30, 24, 16), shader('vAt = cameraPosition + position; gl_Position = (projectionMatrix * viewMatrix * vec4(vAt, 1.)).xyww;', THREE.BackSide)); m.frustumCulled = false; m.renderOrder = 1; m.material.depthWrite = false; return m;
 }
 
+// The farm's sky: Poly Haven's Kloppenheim 02 (CC0), a real night with stars and a low moon, sinking into the fog
+const stars = 'uniform sampler2D sky; vec3 night(vec3 d) { vec3 c = texture2D(sky, vec2(fract(atan(d.x, -d.z) / 6.28318 + .5977 + .0695), 2. * acos(clamp(d.y, 0., 1.)) / 3.14159)).rgb; return c * .5; }\n';
+export async function farmDome(sky) {
+  sky.wrapS = THREE.RepeatWrapping; sky.wrapT = THREE.ClampToEdgeWrapping; sky.generateMipmaps = false; sky.minFilter = THREE.LinearFilter;
+  const m = new THREE.Mesh(new THREE.SphereGeometry(30, 24, 16), new THREE.ShaderMaterial({ uniforms: { sky: { value: sky }, mist: { value: MIST } }, side: THREE.BackSide, depthWrite: false, vertexShader: 'varying vec3 vAt; void main() { vAt = position; gl_Position = (projectionMatrix * viewMatrix * vec4(cameraPosition + position, 1.)).xyww; }',
+    fragmentShader: `varying vec3 vAt; uniform vec3 mist; ${stars} void main() { vec3 d = normalize(vAt); gl_FragColor = vec4(mix(night(d), mist, exp(-pow(max(d.y, 0.) * 2.1, 2.2))), 1.);\n #include <colorspace_fragment>\n }` })); m.frustumCulled = false; m.renderOrder = 1; return m;
+}
+// The pond: the sky upside down, broken by ripples
+export const pond = sky => new THREE.ShaderMaterial({ uniforms: { sky: { value: sky }, mist: { value: MIST }, thick: mist, time: clock }, vertexShader: 'varying vec3 vAt; void main() { vAt = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vAt, 1.); }',
+  fragmentShader: `varying vec3 vAt; uniform vec3 mist; uniform float thick, time; ${fogged}${stars} void main() { vec3 d = normalize(vAt - cameraPosition), n = normalize(vec3(.035 * sin(vAt.x * 3.1 + time * .9 + sin(vAt.z * 2.3)) + .02 * sin(vAt.z * 7.3 - time * 1.4), 1., .035 * sin(vAt.z * 3.7 - time * .8 + sin(vAt.x * 1.9)))), r = reflect(d, n); r.y = abs(r.y);
+    float edge = pow(1. - max(0., -d.y), 3.); gl_FragColor = vec4(mix(mix(vec3(.002, .004, .006), night(r), .25 + .75 * edge), mist, fogAt(vAt, thick, time)), 1.);\n #include <colorspace_fragment>\n }` });
+// The farm's ground: grass, worn down to earth where the picture of the paths says so, blade by blade
+export function ground(material, dirt, paths) {
+  material.onBeforeCompile = s => {
+    Object.assign(s.uniforms, { dirt: { value: dirt }, paths: { value: paths } }); s.vertexShader = 'varying vec2 vOn;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vOn = position.xz;');
+    s.fragmentShader = 'varying vec2 vOn; uniform sampler2D dirt, paths;\n' + s.fragmentShader.replace('#include <map_fragment>', `vec3 green = texture2D(map, vMapUv).rgb * (.55 + .9 * texture2D(map, vMapUv * .137).g / .3 * .5), brown = texture2D(dirt, vMapUv * 1.25).rgb * (.6 + .8 * texture2D(dirt, vMapUv * .19).r);
+      float bare = texture2D(paths, vec2(vOn.x / 140. + .5, .5 + vOn.y / 140.)).r; bare = smoothstep(-.12, .12, bare - .5 + (brown.r - green.g) * 1.6); diffuseColor.rgb *= mix(green, brown, bare);`);
+  }; return material;
+}
+
 const HEARTH = 'vec3(0., .3, -7.75)', flicker = 'uniform float time; float flick() { return .55 * sin(time * 9.1) * sin(time * 5.3 + 1.) + .3 * sin(time * 17.3 + 2.) * sin(time * 3.1) + .15 * sin(time * 29.); }';
 // The flames are part of the map: tongues in the hearth stretch, lean and lick, candle flames only tremble
 export function burn(material) {
@@ -59,11 +87,11 @@ export function lit(material) {
   }; return material;
 }
 // The glow around every lantern and candle: one soft disc each, always facing you, breathing a little
-export function glows(lamps) {
+export function glows(lamps, thick = { value: 0 }) {
   const g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1); g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('lamp', new THREE.InstancedBufferAttribute(new Float32Array(lamps.flat()), 4)); g.instanceCount = lamps.length;
-  const m = new THREE.ShaderMaterial({ uniforms: { time: clock }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-    vertexShader: `uniform float time; attribute vec4 lamp; varying vec2 vAt; varying float vLit; void main() { vAt = position.xy * 2.; float k = lamp.x * 3.1 + lamp.z * 1.7; vLit = 1. + .07 * sin(time * 7.3 + k) + .05 * sin(time * 12.1 + k * 2.);
-      vec4 v = viewMatrix * vec4(lamp.xyz, 1.); float far = length(v.xyz); v.xyz *= 1. - min(.22, far * .3) / far; v.xy += position.xy * lamp.w; gl_Position = projectionMatrix * v; vLit *= smoothstep(.15, .8, far); }`,
+  const m = new THREE.ShaderMaterial({ uniforms: { time: clock, thick }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    vertexShader: `uniform float time, thick; attribute vec4 lamp; varying vec2 vAt; varying float vLit; void main() { vAt = position.xy * 2.; float k = lamp.x * 3.1 + lamp.z * 1.7; vLit = 1. + .07 * sin(time * 7.3 + k) + .05 * sin(time * 12.1 + k * 2.);
+      vec4 v = viewMatrix * vec4(lamp.xyz, 1.); float far = length(v.xyz); v.xyz *= 1. - min(.22, far * .3) / far; v.xy += position.xy * lamp.w * (1. + thick * 45.); vLit *= exp(-far * thick * .9) * (1. - thick * 9.); gl_Position = projectionMatrix * v; vLit *= smoothstep(.15, .8, far); }`,
     fragmentShader: 'varying vec2 vAt; varying float vLit; void main() { float r = length(vAt); if (r > 1.) discard; float a = 1. - r; gl_FragColor = vec4(vec3(1., .5, .16) * (a * a * .34 + pow(a, 7.) * .75) * vLit, 1.); }' });
   const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.renderOrder = 2; return o;
 }

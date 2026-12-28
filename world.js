@@ -11,11 +11,15 @@ const STILL = Object.freeze(V()), NO_TURN = Object.freeze({ x: 0, y: 0, z: 0, w:
 
 export class World {
   static async make(buffer) {
-    await RAPIER.init(); const w = new World(), [points, indices] = new Uint32Array(buffer, 0, 2);
+    await RAPIER.init(); const w = new World();
     w.physics = new RAPIER.World({ x: 0, y: -9.81, z: 0 }); w.physics.numSolverIterations = 8;
-    w.map = w.physics.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(buffer, 8, points * 3), new Uint32Array(buffer, 8 + points * 12, indices)).setCollisionGroups(MAP).setFriction(.8));
-    w.physics.step(); return w;
+    w.map = w.add(buffer); w.physics.step(); return w;
   }
+  // Another map in the same world. Only one is solid at a time
+  add(buffer) {
+    const [points, indices] = new Uint32Array(buffer, 0, 2); return this.physics.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(buffer, 8, points * 3), new Uint32Array(buffer, 8 + points * 12, indices)).setCollisionGroups(MAP).setFriction(.8));
+  }
+  use(map) { this.map.setEnabled(false); map.setEnabled(true); this.map = map; this.physics.step(); }
   ray(from, dir, far) {
     const h = this.map.castRayAndGetNormal(new RAPIER.Ray(from, dir), far, false); if (!h) return null;
     const normal = V(h.normal.x, h.normal.y, h.normal.z); if (normal.dot(dir) > 0) normal.negate();

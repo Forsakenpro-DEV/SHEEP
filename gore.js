@@ -61,6 +61,8 @@ function chunk(number, at, way) {
   world.physics.createCollider(RAPIER.ColliderDesc.ball(.03).setCollisionGroups(PIECE).setRestitution(.1), body); mesh.position.copy(p); scene.add(mesh); chunks.push({ mesh, body, life: 12, speed: v.length() });
 }
 
+export function wipe() { drops.length = 0; growing.clear(); stains.geometry.attributes.position.array.fill(0); stains.geometry.attributes.position.needsUpdate = true; for (const c of chunks.splice(0)) { c.mesh.removeFromParent(); world.physics.removeRigidBody(c.body); } }      // another map
+
 export function update(dt) {
   for (const s of stumps) for (s.due += dt * 26; s.due > 1; s.due--) { const way = s.way.clone().applyQuaternion(s.bone.getWorldQuaternion(Q())); drop(s.bone.getWorldPosition(V()).addScaledVector(way, s.length), way, .25, rand(.4, 1.6)); }
   for (let i = drops.length; i--;) { const d = drops[i]; d.v.y -= 10.8 * dt; d.p.addScaledVector(d.v, dt); if ((d.life -= dt) < 0) { drops[i] = drops[drops.length - 1]; drops.pop(); } }
